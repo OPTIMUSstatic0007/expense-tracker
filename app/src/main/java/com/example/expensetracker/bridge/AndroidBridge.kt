@@ -727,21 +727,10 @@ class AndroidBridge(
     @JavascriptInterface
     fun exportCsv(filtersJson: String): String {
         Log.d("AndroidBridge", "[EXPORT] exportCsv called: $filtersJson")
-        return runExport(filtersJson, "csv")
+        return runExport(filtersJson)
     }
 
-    /**
-     * Called from WebView JS to export transactions as Excel (.xlsx).
-     * Filter logic ported from backend TransactionRoutes (/export/excel).
-     * Generation delegated to ExportHelper (ported from backend ExportService).
-     */
-    @JavascriptInterface
-    fun exportExcel(filtersJson: String): String {
-        Log.d("AndroidBridge", "[EXPORT] exportExcel called: $filtersJson")
-        return runExport(filtersJson, "excel")
-    }
-
-    private fun runExport(filtersJson: String, format: String): String {
+    private fun runExport(filtersJson: String): String {
         return try {
             val filters = JSONObject(filtersJson)
             val month = filters.optString("month", "").ifEmpty { null }
@@ -787,18 +776,14 @@ class AndroidBridge(
             Log.d("AndroidBridge", "[EXPORT] filtered ${filtered.size} of ${allEntities.size} transactions")
 
             val helper = ExportHelper(context)
-            if (format == "excel") {
-                helper.exportExcel(filtered, month, year)
-            } else {
-                helper.exportCsv(filtered, month, year)
-            }
+            helper.exportCsv(filtered, month, year)
 
             val response = JSONObject()
             response.put("status", "ok")
-            Log.d("AndroidBridge", "[EXPORT] $format export completed successfully")
+            Log.d("AndroidBridge", "[EXPORT] csv export completed successfully")
             response.toString()
         } catch (e: Exception) {
-            Log.e("AndroidBridge", "[EXPORT] $format export failed", e)
+            Log.e("AndroidBridge", "[EXPORT] csv export failed", e)
             val response = JSONObject()
             response.put("status", "error")
             response.put("message", e.message ?: "Export failed")

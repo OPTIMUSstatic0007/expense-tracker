@@ -138,7 +138,6 @@ const filterCategory = document.getElementById('filter-category');
 const filterType = document.getElementById('filter-type');
 
 // Export Buttons
-const exportExcelBtn = document.getElementById('export-excel-btn');
 const exportCsvBtn = document.getElementById('export-csv-btn');
 
 // Initialize
@@ -170,7 +169,6 @@ function setupEventListeners() {
     });
 
     // Export Handlers (desktop — always bound, buttons exist in DOM)
-    if (exportExcelBtn) exportExcelBtn.addEventListener('click', () => triggerExport('excel', exportExcelBtn));
     if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => triggerExport('csv', exportCsvBtn));
 
     // ═══ MOBILE OVERFLOW MENU ═══
@@ -190,8 +188,7 @@ function setupEventListeners() {
         overflowDropdown.querySelectorAll('.overflow-item').forEach(item => {
             item.addEventListener('click', () => {
                 const format = item.dataset.export;
-                const originalBtn = format === 'excel' ? exportExcelBtn : exportCsvBtn;
-                triggerExport(format, originalBtn);
+                triggerExport(format, exportCsvBtn);
                 // Close menu after action
                 overflowDropdown.classList.remove('is-open');
                 overflowBtn.setAttribute('aria-expanded', 'false');
@@ -1409,8 +1406,7 @@ function editTransaction(id) {
 }
 
 function triggerExport(format, btn) {
-    const originalText = format === 'excel' ? 'Excel' : 'CSV';
-    setLoading(btn, true, originalText);
+    setLoading(btn, true, 'CSV');
     try {
         if (window.AndroidBridge) {
             const filters = JSON.stringify({
@@ -1419,9 +1415,7 @@ function triggerExport(format, btn) {
                 category: filterCategory.value,
                 search: searchInput.value
             });
-            const resultJson = format === 'excel'
-                ? window.AndroidBridge.exportExcel(filters)
-                : window.AndroidBridge.exportCsv(filters);
+            const resultJson = window.AndroidBridge.exportCsv(filters);
             const result = JSON.parse(resultJson);
             if (result.status === 'ok') {
                 const now = new Date();
@@ -1431,7 +1425,7 @@ function triggerExport(format, btn) {
             }
         } else {
             // Desktop/browser fallback — legacy backend URL
-            window.location.href = `/export/${format}?${new URLSearchParams({ month: filterMonth.value, year: filterYear.value, category: filterCategory.value, search: searchInput.value }).toString()}`;
+            window.location.href = `/export/csv?${new URLSearchParams({ month: filterMonth.value, year: filterYear.value, category: filterCategory.value, search: searchInput.value }).toString()}`;
             const now = new Date();
             lastExportTime = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
         }
@@ -1439,7 +1433,7 @@ function triggerExport(format, btn) {
         console.error('[EXPORT] error:', e);
         alert('Export failed: ' + e.message);
     } finally {
-        setLoading(btn, false, originalText);
+        setLoading(btn, false, 'CSV');
     }
 }
 

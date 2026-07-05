@@ -69,9 +69,7 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
-    // Excel Export (Apache POI) — same version as backend module
-    implementation(libs.poi)
-    implementation(libs.poi.ooxml)
+
 
     implementation(libs.androidx.work.runtime.ktx)
 
