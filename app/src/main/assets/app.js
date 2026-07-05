@@ -1822,11 +1822,6 @@ function openDbCenter() {
     const scrim = document.getElementById('db-center-scrim');
     if (!panel) return;
 
-    // Prevent main page from scrolling — overflow only, no position:fixed
-    // which breaks panel scroll on Android WebView
-    document.documentElement.style.overflow = 'hidden';
-    document.body.style.overflow = 'hidden';
-
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
     if (scrim) {
@@ -1906,10 +1901,6 @@ function closeDbCenter() {
         scrim.classList.remove('is-visible');
         scrim.setAttribute('aria-hidden', 'true');
     }
-
-    // Restore body scroll
-    document.documentElement.style.overflow = '';
-    document.body.style.overflow = '';
 }
 
 /**
