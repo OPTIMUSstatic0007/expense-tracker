@@ -716,4 +716,93 @@ class AndroidBridge(
             JSONObject().put("totalChecked", 0).put("error", e.message).toString()
         }
     }
+
+    // ═══ EXPORT BRIDGE ═══
+
+    /**
+     * Called from WebView JS to export transactions as CSV.
+     * Filter logic ported from backend TransactionRoutes (/export/csv).
+     * Generation delegated to ExportHelper (ported from backend ExportService).
+     */
+    @JavascriptInterface
+    fun exportCsv(filtersJson: String): String {
+        Log.d("AndroidBridge", "[EXPORT] exportCsv called: $filtersJson")
+        return runExport(filtersJson, "csv")
+    }
+
+    /**
+     * Called from WebView JS to export transactions as Excel (.xlsx).
+     * Filter logic ported from backend TransactionRoutes (/export/excel).
+     * Generation delegated to ExportHelper (ported from backend ExportService).
+     */
+    @JavascriptInterface
+    fun exportExcel(filtersJson: String): String {
+        Log.d("AndroidBridge", "[EXPORT] exportExcel called: $filtersJson")
+        return runExport(filtersJson, "excel")
+    }
+
+    private fun runExport(filtersJson: String, format: String): String {
+        return try {
+            val filters = JSONObject(filtersJson)
+            val month = filters.optString("month", "").ifEmpty { null }
+            val year = filters.optString("year", "").ifEmpty { null }
+            val category = filters.optString("category", "").ifEmpty { null }
+            val search = filters.optString("search", "").lowercase().ifEmpty { null }
+
+            val allEntities = runBlocking {
+                repository.getAllTransactions().first().filter { !it.deleted }
+            }
+
+            // Filter logic — identical to backend TransactionRoutes lines 120–135
+            val filtered = allEntities.filter { entity ->
+                val dateStr = formatDate(entity.createdAt) // "yyyy-MM-dd"
+                val dateParts = dateStr.split("-")
+                val tYear = if (dateParts.isNotEmpty()) dateParts[0] else ""
+                val tMonth = if (dateParts.size > 1) dateParts[1] else ""
+
+                val matchesMonth = month == null || tMonth == month
+                val matchesYear = year == null || tYear == year
+                val matchesCategory = category == null || entity.category == category
+
+                val matchesSearch = if (search == null) true else {
+                    var expenseType = ""
+                    var paidTo = ""
+                    var notes = ""
+                    try {
+                        val noteObj = JSONObject(entity.note)
+                        expenseType = noteObj.optString("expenseType", "")
+                        paidTo = noteObj.optString("paidTo", "")
+                        notes = noteObj.optString("notes", "")
+                    } catch (_: Exception) {
+                        notes = entity.note
+                    }
+                    entity.category.lowercase().contains(search) ||
+                        paidTo.lowercase().contains(search) ||
+                        notes.lowercase().contains(search)
+                }
+
+                matchesMonth && matchesYear && matchesCategory && matchesSearch
+            }
+
+            Log.d("AndroidBridge", "[EXPORT] filtered ${filtered.size} of ${allEntities.size} transactions")
+
+            val helper = ExportHelper(context)
+            if (format == "excel") {
+                helper.exportExcel(filtered, month, year)
+            } else {
+                helper.exportCsv(filtered, month, year)
+            }
+
+            val response = JSONObject()
+            response.put("status", "ok")
+            Log.d("AndroidBridge", "[EXPORT] $format export completed successfully")
+            response.toString()
+        } catch (e: Exception) {
+            Log.e("AndroidBridge", "[EXPORT] $format export failed", e)
+            val response = JSONObject()
+            response.put("status", "error")
+            response.put("message", e.message ?: "Export failed")
+            response.toString()
+        }
+    }
 }

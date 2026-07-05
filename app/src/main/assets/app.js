@@ -1,5 +1,5 @@
 const API_BASE_URL = '/transactions';
-const EXPORT_BASE_URL = '/export';
+// Export is handled via AndroidBridge.exportCsv() / AndroidBridge.exportExcel()
 const BACKUP_BASE_URL = '/backup';
 
 // State Management
@@ -1411,13 +1411,36 @@ function editTransaction(id) {
 function triggerExport(format, btn) {
     const originalText = format === 'excel' ? 'Excel' : 'CSV';
     setLoading(btn, true, originalText);
-    setTimeout(() => {
-        window.location.href = `${EXPORT_BASE_URL}/${format}?${new URLSearchParams({ month: filterMonth.value, year: filterYear.value, category: filterCategory.value, search: searchInput.value }).toString()}`;
+    try {
+        if (window.AndroidBridge) {
+            const filters = JSON.stringify({
+                month: filterMonth.value,
+                year: filterYear.value,
+                category: filterCategory.value,
+                search: searchInput.value
+            });
+            const resultJson = format === 'excel'
+                ? window.AndroidBridge.exportExcel(filters)
+                : window.AndroidBridge.exportCsv(filters);
+            const result = JSON.parse(resultJson);
+            if (result.status === 'ok') {
+                const now = new Date();
+                lastExportTime = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+            } else {
+                alert('Export failed: ' + (result.message || 'Unknown error'));
+            }
+        } else {
+            // Desktop/browser fallback — legacy backend URL
+            window.location.href = `/export/${format}?${new URLSearchParams({ month: filterMonth.value, year: filterYear.value, category: filterCategory.value, search: searchInput.value }).toString()}`;
+            const now = new Date();
+            lastExportTime = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        }
+    } catch (e) {
+        console.error('[EXPORT] error:', e);
+        alert('Export failed: ' + e.message);
+    } finally {
         setLoading(btn, false, originalText);
-        // Track export timestamp for drawer System Status
-        const now = new Date();
-        lastExportTime = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    }, 800);
+    }
 }
 
 function validateField(input) {
