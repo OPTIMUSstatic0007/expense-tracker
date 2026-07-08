@@ -990,13 +990,6 @@ const currencyFormatter = new Intl.NumberFormat('en-IN', {
     style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2
 });
 
-function formatMobileDate(dateStr) {
-    try {
-        if (!dateStr) return '-';
-        return dateStr;
-    } catch (e) { return dateStr; }
-}
-
 // --- UI Feedback ---
 
 function showToast(message, type = 'success') {

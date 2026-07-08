@@ -6,9 +6,6 @@ import com.example.expensetracker.auth.GoogleAuthManager
 import com.example.expensetracker.auth.AuthState
 import com.example.expensetracker.backup.BackupManager
 import com.example.expensetracker.backup.RestoreManager
-import com.example.expensetracker.cloud.CloudFirestoreRepository
-import com.example.expensetracker.cloud.ConnectivityMonitor
-import com.example.expensetracker.cloud.PendingSyncRepository
 import com.example.expensetracker.cloud.SyncManager
 import com.example.expensetracker.ui.screens.LoginScreen
 import com.example.expensetracker.ui.screens.SettingsScreen
