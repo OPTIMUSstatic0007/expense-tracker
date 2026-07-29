@@ -72,6 +72,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 
 class MainActivity : ComponentActivity() {
 
@@ -217,12 +219,15 @@ class MainActivity : ComponentActivity() {
                                     themeMode = themeMode,
                                     onThemeChange = { mode -> themeManager.setTheme(mode) },
                                     onSignOut = {
-                                        googleAuthManager.signOut()
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Signed out",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        lifecycleScope.launch {
+                                            syncManager.performUserLogout()
+                                            googleAuthManager.signOut()
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Signed out",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     },
                                     onBack = {
                                         currentScreen.value = Screen.Dashboard

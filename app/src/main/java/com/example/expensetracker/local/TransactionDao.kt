@@ -43,4 +43,7 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions")
     fun getTransactionCount(): Int
+
+    @Query("DELETE FROM transactions")
+    fun deleteAll()
 }

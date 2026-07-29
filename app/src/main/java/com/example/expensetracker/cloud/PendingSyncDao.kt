@@ -92,4 +92,7 @@ interface PendingSyncDao {
         ownerUid: String,
         maxAttempts: Int
     ): Int
+
+    @Query("DELETE FROM pending_sync_operations")
+    fun deleteAll()
 }

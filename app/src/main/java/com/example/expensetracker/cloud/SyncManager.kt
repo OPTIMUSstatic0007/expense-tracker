@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import com.example.expensetracker.local.ExpenseDatabase
 
 import android.content.Context
 import android.provider.Settings
@@ -128,6 +132,10 @@ class SyncManager private constructor(
     }
 
     private fun schedulePeriodicBackgroundSync() {
+        if (initializedUid.isNullOrBlank()) {
+            SyncLogger.warning("Periodic sync schedule skipped: no authenticated user")
+            return
+        }
         val appContext = context ?: return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -151,6 +159,10 @@ class SyncManager private constructor(
     }
 
     private fun triggerOneTimeBackgroundSync() {
+        if (initializedUid.isNullOrBlank()) {
+            SyncLogger.warning("One-time sync schedule skipped: no authenticated user")
+            return
+        }
         val appContext = context ?: return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -187,18 +199,105 @@ class SyncManager private constructor(
     }
 
     fun onUserSignedOut() {
+        if (initializedUid == null && localRepository == null && _pendingQueueCount.value == 0) {
+            SyncLogger.info("SyncManager reset: already cleaned up")
+            return
+        }
+        managerScope.launch {
+            performUserLogout(isExternalSignOut = true)
+        }
+        SyncLogger.info("SyncManager reset after sign out initiated")
+    }
+
+    suspend fun performUserLogout(isExternalSignOut: Boolean = false) {
+        SyncLogger.info("Starting comprehensive user logout cleanup flow")
+
+        // Step 1: Stop background synchronization
+        val appContext = context
+        if (appContext != null) {
+            try {
+                WorkManager.getInstance(appContext).cancelUniqueWork("ExpenseTrackerPeriodicSync")
+                WorkManager.getInstance(appContext).cancelUniqueWork("ExpenseTrackerOneTimeSync")
+                SyncLogger.info("Background sync WorkManager tasks cancelled")
+            } catch (e: Exception) {
+                SyncLogger.error("Error cancelling WorkManager sync tasks", e)
+            }
+        }
+
+        // Step 2: Detach Firestore listeners
         detachRealtimeListener()
+        realtimeListenerUid = null
+
+        // Step 3: Cancel active jobs & flush operations
+        connectivityJob?.cancel()
+        connectivityJob = null
+        connectivityMonitor.stop()
+
+        if (!isExternalSignOut && !initializedUid.isNullOrBlank() && connectivityMonitor.connectivityState.value is ConnectivityState.Online) {
+            try {
+                withTimeoutOrNull(10000L) {
+                    drainPendingUploads()
+                }
+                SyncLogger.info("Pending operations safely flushed before sign out")
+            } catch (e: Exception) {
+                SyncLogger.warning("Error during safe flush of pending uploads on logout", e)
+            }
+        }
+
+        // Step 4: Clear in-memory repositories and caches
         initializedUid = null
         cloudFirestoreRepository.clear()
-        connectivityMonitor.stop()
         _syncState.value = SyncState.Disabled("Awaiting authentication")
-        managerScope.launch {
+        _lastSyncTime.value = 0L
+        _localRecordsCount.value = 0
+        _cloudRecordsCount.value = 0
+        _pendingQueueCount.value = 0
+        localRepository = null
+        try {
             realtimeMutex.withLock {
                 pendingRealtimeChanges.clear()
             }
+        } catch (e: Exception) {
+            pendingRealtimeChanges.clear()
         }
-        localRepository = null
-        SyncLogger.info("SyncManager reset after sign out")
+        SyncLogger.info("In-memory repositories and caches cleared")
+
+        // Step 5: Delete local database user tables
+        if (appContext != null) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val db = ExpenseDatabase.getInstance(appContext)
+                    db.transactionDao().deleteAll()
+                    db.pendingSyncDao().deleteAll()
+                    SyncLogger.info("Local database user tables (transactions & pending_sync_operations) explicitly wiped")
+                } catch (e: Exception) {
+                    SyncLogger.error("Failed to delete local user database tables", e)
+                }
+            }
+        }
+
+        // Step 6: Clear user-specific preferences and caches
+        if (appContext != null) {
+            try {
+                val exportDir = File(appContext.cacheDir, "exports")
+                if (exportDir.exists()) {
+                    exportDir.deleteRecursively()
+                    SyncLogger.info("Temporary export cache cleared")
+                }
+                val prefs = appContext.getSharedPreferences("expense_tracker_prefs", Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                prefs.all.keys.forEach { key ->
+                    if (key != "theme_mode") {
+                        editor.remove(key)
+                    }
+                }
+                editor.apply()
+                SyncLogger.info("User-specific SharedPreferences cleared (theme_mode preserved)")
+            } catch (e: Exception) {
+                SyncLogger.error("Failed to clean preferences and file caches on logout", e)
+            }
+        }
+        SyncLogger.info("User logout cleanup flow completed")
     }
 
     fun attachLocalRepository(repository: LocalRepository) {
