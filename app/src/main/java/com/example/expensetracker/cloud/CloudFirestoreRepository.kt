@@ -149,7 +149,7 @@ class CloudFirestoreRepository(
             } else {
                 transaction
             }
-        }
+        }.sortedWith(compareBy<CloudTransaction> { it.createdAt }.thenBy { it.updatedAt })
     }
 
     fun listenToTransactionChanges(
@@ -164,7 +164,14 @@ class CloudFirestoreRepository(
                     return@addSnapshotListener
                 }
 
-                snapshot?.documentChanges.orEmpty().forEach { change ->
+                val sortedChanges = snapshot?.documentChanges.orEmpty().sortedWith(
+                    compareBy<DocumentChange> {
+                        it.document.getLong(FirestoreConstants.FIELD_CREATED_AT) ?: 0L
+                    }.thenBy {
+                        it.document.getLong(FirestoreConstants.FIELD_UPDATED_AT) ?: 0L
+                    }
+                )
+                sortedChanges.forEach { change ->
                     val transaction = change.document.toCloudTransaction()
                     if (transaction.ownerUid != user.uid) {
                         SyncLogger.warning("Realtime skipped owner mismatch for transactionId=${change.document.id}")

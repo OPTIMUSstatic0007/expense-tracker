@@ -500,7 +500,10 @@ class SyncManager private constructor(
                 return
             }
 
-            val changes = pendingRealtimeChanges.toList()
+            val changes = pendingRealtimeChanges.toList().sortedWith(
+                compareBy<PendingRealtimeChange> { it.transaction.createdAt }
+                    .thenBy { it.transaction.updatedAt }
+            )
             pendingRealtimeChanges.clear()
             changes.forEach { change ->
                 when (change.changeType) {
@@ -618,6 +621,7 @@ class SyncManager private constructor(
                 _syncState.value = SyncState.Syncing
                 val localCount = repository.getTransactionCount()
                 val cloudTransactions = cloudFirestoreRepository.downloadTransactions()
+                    .sortedWith(compareBy<CloudTransaction> { it.createdAt }.thenBy { it.updatedAt })
                 var insertedCount = 0
                 var updatedCount = 0
                 var skippedCount = 0
