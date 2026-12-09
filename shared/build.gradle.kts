@@ -9,6 +9,7 @@ plugins {
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 kotlin {
     jvmToolchain(17)
+    compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 
     android {
         namespace = "com.aditya.houseledger.shared"

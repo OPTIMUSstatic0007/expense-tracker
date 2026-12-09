@@ -1,0 +1,17 @@
+package com.aditya.houseledger.data.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import com.aditya.houseledger.data.entities.EntryEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface EntryDao {
+    @Insert suspend fun insert(row: EntryEntity)
+    @Upsert suspend fun upsert(row: EntryEntity)
+    @Query("SELECT * FROM entries WHERE id = :id") suspend fun getById(id: String): EntryEntity?
+    @Query("SELECT * FROM entries") fun observeAll(): Flow<List<EntryEntity>>
+    @Query("SELECT * FROM entries WHERE id IN (:ids)") suspend fun getByIds(ids: List<String>): List<EntryEntity>
+}
