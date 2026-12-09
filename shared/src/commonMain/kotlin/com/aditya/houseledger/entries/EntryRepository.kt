@@ -68,8 +68,14 @@ class EntryRepository(
             record(previous, HistoryReason.EDIT, now)
             entries.upsert(
                 updated.copy(
+                    householdId = previous.householdId,
+                    createdBy = previous.createdBy,
+                    createdAt = previous.createdAt,
                     occurredDate = toOccurredDate(updated.occurredAt, zone),
-                    sync = updated.sync.copy(editedAt = now, editedBy = user.uid, dirty = true, serverUpdatedAt = previous.sync.serverUpdatedAt),
+                    sync = updated.sync.copy(
+                        editedAt = now, editedBy = user.uid, dirty = true,
+                        deletedAt = previous.sync.deletedAt, serverUpdatedAt = previous.sync.serverUpdatedAt,
+                    ),
                 ),
             )
             if (tagIds != null) replaceTags(updated.id, tagIds)

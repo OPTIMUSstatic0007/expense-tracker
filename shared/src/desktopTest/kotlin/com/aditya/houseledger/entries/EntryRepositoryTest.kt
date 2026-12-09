@@ -222,4 +222,24 @@ class EntryRepositoryTest {
         assertNotNull(f.db.entryDao().getById("tx1"))
         assertEquals(1, f.db.entryHistoryDao().getByEntry("tx1").size)
     }
+
+    @Test
+    fun staleUpdateCannotUndeleteOrRewriteIdentity() = runBlocking {
+        val f = fixture(ist)
+        val id = f.repo.add(expense(note = "orig"))
+        val stale = f.db.entryDao().getById(id)!!
+        f.clock.now += minute
+        f.repo.softDelete(id)
+        val deletedAt = f.db.entryDao().getById(id)!!.sync.deletedAt
+        f.clock.now += minute
+        f.repo.update(stale.copy(note = "stale edit", createdBy = "evil", createdAt = 1L, householdId = "other"))
+        val e = f.db.entryDao().getById(id)!!
+        assertEquals(deletedAt, e.sync.deletedAt)
+        assertNotNull(e.sync.deletedAt)
+        assertEquals("u1", e.createdBy)
+        assertEquals(t0, e.createdAt)
+        assertEquals("h1", e.householdId)
+        assertEquals("stale edit", e.note)
+        assertTrue(f.repo.historyOf(id).any { it.reason == HistoryReason.EDIT })
+    }
 }
