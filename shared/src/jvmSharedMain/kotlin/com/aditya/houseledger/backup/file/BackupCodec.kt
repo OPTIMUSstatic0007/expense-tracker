@@ -201,13 +201,17 @@ object BackupCodec {
             if (manifest.schemaVersion > HouseLedgerDatabase.VERSION) {
                 throw BackupError.NewerSchema(manifest.schemaVersion, HouseLedgerDatabase.VERSION)
             }
-            fun <T> read(p: Part<T>) = json.decodeFromString(p.serializer, files.getValue(p.file).decodeToString())
-            @Suppress("UNCHECKED_CAST")
-            fun <T> part(i: Int) = read(parts[i] as Part<T>)
+            fun <T> read(name: String): List<T> {
+                @Suppress("UNCHECKED_CAST")
+                val p = parts.first { it.file == name } as Part<T>
+                return json.decodeFromString(p.serializer, files.getValue(name).decodeToString())
+            }
             return BackupSnapshot(
                 manifest = manifest.copy(sha256 = emptyMap()),
-                household = part(0), members = part(1), wallets = part(2), categories = part(3), tags = part(4),
-                entryTags = part(5), entries = part(6), budgets = part(7), recurringRules = part(8),
+                household = read("household.json"), members = read("members.json"),
+                wallets = read("wallets.json"), categories = read("categories.json"), tags = read("tags.json"),
+                entryTags = read("entry_tags.json"), entries = read("entries.json"),
+                budgets = read("budgets.json"), recurringRules = read("recurring_rules.json"),
             )
         } catch (e: BackupError) {
             throw e

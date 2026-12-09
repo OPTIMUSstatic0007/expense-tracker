@@ -2,7 +2,8 @@ package com.aditya.houseledger.backup.file
 
 import com.aditya.houseledger.backup.snapshot.BackupSnapshot
 import com.aditya.houseledger.backup.snapshot.SnapshotExporter
-import com.aditya.houseledger.data.HouseLedgerDatabase
+import com.aditya.houseledger.data.*
+import com.aditya.houseledger.data.entities.*
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
@@ -20,7 +21,17 @@ class BackupCodecTest {
     fun setUp() = runBlocking {
         val db = testDb()
         try {
-            seedLedger(db)
+            val ids = seedLedger(db)
+            val sync = SyncMeta(editedAt = 5L, editedBy = "u1")
+            db.tagDao().insert(TagEntity("tag1", ids.householdId, "Weekly", sync))
+            db.entryTagDao().insert(EntryTagEntity(ids.dmartExpense, "tag1"))
+            db.budgetDao().insert(BudgetEntity("bud1", ids.householdId, ids.groceries, 8_000_00, "2026-12", sync))
+            db.recurringRuleDao().insert(
+                RecurringRuleEntity(
+                    "rr1", ids.householdId, EntryKind.EXPENSE, 499_00, ids.upi, null, ids.groceries, "Netflix", "",
+                    RecurringFrequency.MONTHLY, 5, null, RecurringMode.ASK, "2027-01-05", true, sync,
+                ),
+            )
             snapshot = SnapshotExporter(db).export("1.0-test", FixedClock(noonIst("2026-12-10")))
         } finally { db.close() }
         recoveryKey = RecoveryKey.generate()
@@ -39,6 +50,13 @@ class BackupCodecTest {
         assertEquals(9, out.entries.size)
         assertEquals(1, out.entries.count { it.sync.deletedAt != null })
         assertEquals(9, out.manifest.counts["entries"])
+        // every table travels, none is trivially empty
+        assertTrue(out.household.isNotEmpty() && out.members.isNotEmpty() && out.wallets.isNotEmpty())
+        assertTrue(out.categories.isNotEmpty() && out.tags.isNotEmpty() && out.entryTags.isNotEmpty())
+        assertTrue(out.budgets.isNotEmpty() && out.recurringRules.isNotEmpty())
+        assertEquals("tag1", out.entryTags.single().tagId)
+        assertEquals("bud1", out.budgets.single().id)
+        assertEquals("rr1", out.recurringRules.single().id)
     }
 
     @Test
@@ -67,12 +85,26 @@ class BackupCodecTest {
     }
 
     @Test
-    fun headerTamperingIsDetected() {
+    fun headerIsCoveredByAad() {
+        // Change one base64 char of the RECOVERY slot salt: header still parses, password slot still unwraps,
+        // so only the AAD can notice. Length unchanged, so headerLen is unchanged.
         val bytes = encode()
-        // flip a byte inside the header JSON region (iterations digit area): AAD or parse must reject it
-        val idx = 9 + 5
-        bytes[idx] = (bytes[idx].toInt() xor 1).toByte()
-        assertFails { BackupCodec.decode(bytes, password.toCharArray()) }
+        val headerLen = java.nio.ByteBuffer.wrap(bytes, 5, 4).int
+        val header = String(bytes, 9, headerLen, Charsets.UTF_8)
+        val recoveryAt = header.indexOf("\"type\":\"recovery\"")
+        val saltAt = header.indexOf("\"salt\":\"", recoveryAt) + "\"salt\":\"".length
+        val tampered = header.toCharArray()
+        tampered[saltAt] = if (tampered[saltAt] == 'A') 'B' else 'A'
+        val out = bytes.copyOf()
+        tampered.concatToString().encodeToByteArray().copyInto(out, 9)
+        assertDecodeFails<BackupError.Corrupt>(out)
+    }
+
+    @Test
+    fun unknownFormatVersionIsNotABackup() {
+        val bytes = encode()
+        bytes[4] = 2 // rejected by the explicit version check
+        assertDecodeFails<BackupError.NotABackup>(bytes)
     }
 
     @Test
