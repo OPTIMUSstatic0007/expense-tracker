@@ -8,6 +8,8 @@ plugins {
 
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
 kotlin {
+    jvmToolchain(17)
+
     android {
         namespace = "com.aditya.houseledger.shared"
         compileSdk = 36
