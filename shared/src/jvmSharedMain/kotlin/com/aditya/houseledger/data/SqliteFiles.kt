@@ -43,6 +43,27 @@ object SqliteFiles {
         } finally { c.close() }
     }
 
+    /** Forces the file's data to disk. */
+    fun fsync(file: File) {
+        java.nio.channels.FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.WRITE).use { it.force(true) }
+    }
+
+    /** Best effort: persists a rename by syncing the directory. Unsupported on Windows, so failures are ignored. */
+    fun fsyncDir(dir: File) {
+        try {
+            java.nio.channels.FileChannel.open(dir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        } catch (e: Exception) {
+            // not supported on this platform
+        }
+    }
+
+    /** fsync the temp file, rename atomically, then sync the directory: data is on disk before the name is. */
+    fun durableRename(from: File, to: File) {
+        fsync(from)
+        atomicRename(from, to)
+        to.absoluteFile.parentFile?.let { fsyncDir(it) }
+    }
+
     /** Temp file already fully written -> final name. Atomic where the filesystem supports it. */
     fun atomicRename(from: File, to: File) {
         try {
@@ -75,7 +96,7 @@ fun preMigrationSnapshotIfNeeded(dbPath: String, targetVersion: Int, pointsDir: 
             tmp.delete()
             c.prepare("VACUUM INTO ${"'" + tmp.path.replace("'", "''") + "'"}").let { st -> try { st.step() } finally { st.close() } }
             if (!SqliteFiles.integrityOk(tmp.path)) throw IllegalStateException("Pre-migration snapshot failed its integrity check")
-            SqliteFiles.atomicRename(tmp, target)
+            SqliteFiles.durableRename(tmp, target)
         } finally {
             tmp.delete()
         }

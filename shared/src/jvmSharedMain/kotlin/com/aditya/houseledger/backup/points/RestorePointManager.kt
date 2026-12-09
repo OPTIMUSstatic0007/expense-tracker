@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -30,14 +31,18 @@ class RestorePointManager(
     private val zone: TimeZone,
     private val vacuum: (HouseLedgerDatabase, String) -> Unit = SqliteFiles::vacuumInto,
 ) : RestorePoints {
-    private val lock = Mutex()
+    private val lock = lockFor(dir)
     private val json = Json { prettyPrint = true }
     private val serializer = ListSerializer(RestorePoint.serializer())
     private val folder get() = File(dir)
     private val indexFile get() = File(folder, "points.json")
 
     override suspend fun create(kind: PointKind, label: String): RestorePoint = lock.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) { createLocked(kind, label) }
+    }
+
+    private fun createLocked(kind: PointKind, label: String): RestorePoint {
+        run {
             folder.mkdirs()
             val existing = readIndex()
             val id = ids.newId()
@@ -48,7 +53,7 @@ class RestorePointManager(
                 tmp.delete()
                 vacuum(db, tmp.path)
                 val healthy = SqliteFiles.integrityOk(tmp.path)
-                SqliteFiles.atomicRename(tmp, target)
+                SqliteFiles.durableRename(tmp, target)
                 val point = RestorePoint(id, kind, label, clock.nowMs(), fileName, healthy, target.length())
                 try {
                     writeIndex(existing + point)
@@ -56,7 +61,7 @@ class RestorePointManager(
                     target.delete() // never leave an unlisted file behind
                     throw e
                 }
-                point
+                return point
             } finally {
                 tmp.delete()
             }
@@ -65,11 +70,13 @@ class RestorePointManager(
 
     /** One scheduled point per local day: null when a healthy scheduled point already exists today. */
     @OptIn(ExperimentalTime::class)
-    suspend fun createDailyIfMissing(): RestorePoint? {
-        fun day(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).date
-        val today = day(clock.nowMs())
-        val has = list().any { it.kind == PointKind.SCHEDULED && it.healthy && day(it.createdAt) == today }
-        return if (has) null else create(PointKind.SCHEDULED, "daily")
+    suspend fun createDailyIfMissing(): RestorePoint? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            fun day(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).date
+            val today = day(clock.nowMs())
+            val has = readIndex().any { it.kind == PointKind.SCHEDULED && it.healthy && day(it.createdAt) == today }
+            if (has) null else createLocked(PointKind.SCHEDULED, "daily")
+        }
     }
 
     override suspend fun list(): List<RestorePoint> = lock.withLock {
@@ -92,16 +99,50 @@ class RestorePointManager(
 
     private fun readIndex(): List<RestorePoint> {
         if (!indexFile.exists()) return emptyList()
-        return json.decodeFromString(serializer, indexFile.readText())
+        val text = indexFile.readText()
+        if (text.isNotBlank()) {
+            try {
+                return json.decodeFromString(serializer, text)
+            } catch (e: SerializationException) {
+                // fall through to rebuild
+            } catch (e: IllegalArgumentException) {
+                // fall through to rebuild
+            }
+        }
+        return rebuildIndex()
+    }
+
+    /** The index is unreadable: set it aside and rebuild it from the point files on disk. */
+    private fun rebuildIndex(): List<RestorePoint> {
+        SqliteFiles.atomicRename(indexFile, File(folder, "points.json.corrupt-${clock.nowMs()}"))
+        val rebuilt = folder.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".db") }
+            .map {
+                RestorePoint(
+                    id = it.name.removeSuffix(".db"), kind = PointKind.SCHEDULED, label = "recovered",
+                    createdAt = it.lastModified(), fileName = it.name,
+                    healthy = SqliteFiles.integrityOk(it.path), sizeBytes = it.length(),
+                )
+            }
+        writeIndex(rebuilt)
+        return rebuilt
     }
 
     private fun writeIndex(points: List<RestorePoint>) {
         val tmp = File(folder, "points.json.tmp")
         try {
             tmp.writeText(json.encodeToString(serializer, points))
-            SqliteFiles.atomicRename(tmp, indexFile)
+            SqliteFiles.durableRename(tmp, indexFile)
         } finally {
             tmp.delete()
         }
+    }
+
+    private companion object {
+        private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+        /** One lock per canonical directory, shared by every manager instance in this process. */
+        fun lockFor(dir: String): Mutex =
+            locks.getOrPut(File(dir).canonicalPath) { Mutex() }
     }
 }

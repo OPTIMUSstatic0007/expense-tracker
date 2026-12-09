@@ -10,6 +10,9 @@ import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.seedLedger
 import com.aditya.houseledger.testing.testDb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -101,4 +104,42 @@ class RestorePointManagerTest {
         assertTrue(File(pointsDir, second.fileName).exists())
         assertEquals(listOf(second.id), m.list().map { it.id })
     }
+
+    @Test
+    fun concurrentDailyFromTwoManagersCreatesOne() = runBlocking {
+        seedLedger(db)
+        val a = manager()
+        val b = manager()
+        val results = coroutineScope {
+            val x = async(Dispatchers.IO) { a.createDailyIfMissing() }
+            val y = async(Dispatchers.IO) { b.createDailyIfMissing() }
+            listOf(x.await(), y.await())
+        }
+        assertEquals(1, results.count { it != null })
+        assertEquals(1, manager().list().size)
+        assertEquals(1, pointsDir.listFiles().orEmpty().count { it.name.endsWith(".db") })
+    }
+
+    private fun corruptIndexCase(garbage: String) = runBlocking {
+        seedLedger(db)
+        val clock = FixedClock(noonIst("2026-12-10"))
+        val m = manager(clock)
+        m.create(PointKind.SCHEDULED, "daily")
+        clock.now += 1000
+        m.create(PointKind.BEFORE_ACTION, "x")
+        File(pointsDir, "points.json").writeText(garbage)
+        val listed = m.list()
+        assertEquals(2, listed.size)
+        assertTrue(listed.all { it.healthy && it.label == "recovered" })
+        assertTrue(pointsDir.listFiles().orEmpty().any { it.name.startsWith("points.json.corrupt-") })
+        clock.now += 1000
+        m.create(PointKind.SCHEDULED, "again")
+        assertEquals(3, m.list().size)
+    }
+
+    @Test
+    fun corruptIndexIsRebuiltFromFiles() = corruptIndexCase("{{ not json")
+
+    @Test
+    fun emptyIndexIsRebuiltFromFiles() = corruptIndexCase("")
 }
