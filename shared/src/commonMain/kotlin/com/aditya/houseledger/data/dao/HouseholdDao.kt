@@ -13,6 +13,7 @@ interface HouseholdDao {
     @Upsert suspend fun upsert(row: HouseholdEntity)
     @Query("SELECT * FROM households WHERE id = :id") suspend fun getById(id: String): HouseholdEntity?
     @Query("SELECT * FROM households") fun observeAll(): Flow<List<HouseholdEntity>>
+    @Query("SELECT * FROM households") suspend fun getAll(): List<HouseholdEntity>
     @Query("SELECT id FROM households ORDER BY createdAt, id LIMIT 1") suspend fun firstId(): String?
 
 }

@@ -13,5 +13,6 @@ interface WalletDao {
     @Upsert suspend fun upsert(row: WalletEntity)
     @Query("SELECT * FROM wallets WHERE id = :id") suspend fun getById(id: String): WalletEntity?
     @Query("SELECT * FROM wallets") fun observeAll(): Flow<List<WalletEntity>>
+    @Query("SELECT * FROM wallets") suspend fun getAll(): List<WalletEntity>
 
 }

@@ -2,7 +2,10 @@ package com.aditya.houseledger.backup.points
 
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
+import com.aditya.houseledger.backup.snapshot.BackupSnapshot
+import com.aditya.houseledger.backup.snapshot.SnapshotExporter
 import com.aditya.houseledger.data.DatabaseFactory
+import com.aditya.houseledger.data.configured
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.SqliteFiles
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +27,7 @@ import kotlin.time.Instant
  */
 class RestorePointManager(
     private val db: HouseLedgerDatabase,
-    @Suppress("unused") private val factory: DatabaseFactory,
+    private val factory: DatabaseFactory,
     private val dir: String,
     private val clock: Clock,
     private val ids: IdGenerator,
@@ -94,6 +97,30 @@ class RestorePointManager(
                 removed.forEach { File(folder, it.fileName).delete() }
             }
             removed
+        }
+    }
+
+    /**
+     * Reads a point as a [BackupSnapshot]. The point file is never opened by Room (that could migrate it or create
+     * -wal/-shm beside it): a private copy is opened instead and deleted afterwards.
+     */
+    suspend fun snapshotOf(point: RestorePoint, appVersion: String): BackupSnapshot = withContext(Dispatchers.IO) {
+        val source = File(folder, point.fileName)
+        val copyName = "snapshot-${ids.newId()}-${System.nanoTime()}.db"
+        val copy = File(factory.pathOf(copyName))
+        try {
+            source.copyTo(copy, overwrite = true)
+            val copyDb = factory.builder(copyName).configured()
+            try {
+                SnapshotExporter(copyDb).export(appVersion, clock)
+            } finally {
+                copyDb.close()
+            }
+        } finally {
+            copy.delete()
+            File(copy.path + "-wal").delete()
+            File(copy.path + "-shm").delete()
+            File(copy.path + "-journal").delete()
         }
     }
 

@@ -13,5 +13,6 @@ interface MemberDao {
     @Upsert suspend fun upsert(row: MemberEntity)
     @Query("SELECT * FROM members WHERE householdId = :householdId AND uid = :uid") suspend fun getById(householdId: String, uid: String): MemberEntity?
     @Query("SELECT * FROM members") fun observeAll(): Flow<List<MemberEntity>>
+    @Query("SELECT * FROM members") suspend fun getAll(): List<MemberEntity>
 
 }

@@ -13,6 +13,7 @@ interface EntryDao {
     @Upsert suspend fun upsert(row: EntryEntity)
     @Query("SELECT * FROM entries WHERE id = :id") suspend fun getById(id: String): EntryEntity?
     @Query("SELECT * FROM entries") fun observeAll(): Flow<List<EntryEntity>>
+    @Query("SELECT * FROM entries") suspend fun getAll(): List<EntryEntity>
     @Query("SELECT * FROM entries WHERE id IN (:ids)") suspend fun getByIds(ids: List<String>): List<EntryEntity>
     @Query("SELECT * FROM entries WHERE deletedAt IS NOT NULL AND deletedAt >= :since ORDER BY deletedAt DESC")
     fun observeDeletedSince(since: Long): Flow<List<EntryEntity>>

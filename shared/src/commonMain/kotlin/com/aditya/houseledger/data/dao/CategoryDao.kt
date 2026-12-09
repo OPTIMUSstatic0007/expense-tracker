@@ -13,5 +13,6 @@ interface CategoryDao {
     @Upsert suspend fun upsert(row: CategoryEntity)
     @Query("SELECT * FROM categories WHERE id = :id") suspend fun getById(id: String): CategoryEntity?
     @Query("SELECT * FROM categories") fun observeAll(): Flow<List<CategoryEntity>>
+    @Query("SELECT * FROM categories") suspend fun getAll(): List<CategoryEntity>
 
 }
