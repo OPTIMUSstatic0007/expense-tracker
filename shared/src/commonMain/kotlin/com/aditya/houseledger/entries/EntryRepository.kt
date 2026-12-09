@@ -1,0 +1,167 @@
+package com.aditya.houseledger.entries
+
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import com.aditya.houseledger.core.Clock
+import com.aditya.houseledger.core.CurrentUser
+import com.aditya.houseledger.core.IdGenerator
+import com.aditya.houseledger.data.EntryKind
+import com.aditya.houseledger.data.HistoryReason
+import com.aditya.houseledger.data.HouseLedgerDatabase
+import com.aditya.houseledger.data.SyncMeta
+import com.aditya.houseledger.data.entities.EntryEntity
+import com.aditya.houseledger.data.entities.EntryHistoryEntity
+import com.aditya.houseledger.data.entities.EntryTagEntity
+import com.aditya.houseledger.money.toOccurredDate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+const val RECENTLY_DELETED_DAYS = 30
+const val HISTORY_RETENTION_DAYS = 90
+private const val DAY_MS = 24L * 60 * 60 * 1000
+
+/**
+ * The only door through which entries are written. Entries are never hard-deleted, and every overwrite or
+ * delete copies the previous row into entry_history in the same transaction as the change.
+ */
+class EntryRepository(
+    private val db: HouseLedgerDatabase,
+    private val clock: Clock,
+    private val ids: IdGenerator,
+    private val user: CurrentUser,
+    private val householdId: String,
+    private val zone: TimeZone = TimeZone.currentSystemDefault(),
+) {
+    private val entries get() = db.entryDao()
+    private val history get() = db.entryHistoryDao()
+    private val entryTags get() = db.entryTagDao()
+
+    suspend fun add(draft: EntryDraft): String {
+        validate(draft.kind, draft.amountPaise, draft.walletId, draft.toWalletId, draft.categoryId)
+        val now = clock.nowMs()
+        val id = draft.id ?: ids.newId()
+        val entity = EntryEntity(
+            id = id, householdId = householdId, kind = draft.kind, amountPaise = draft.amountPaise,
+            walletId = draft.walletId, toWalletId = draft.toWalletId, categoryId = draft.categoryId,
+            payee = draft.payee, note = draft.note, occurredAt = draft.occurredAt,
+            occurredDate = toOccurredDate(draft.occurredAt, zone), createdBy = user.uid, createdAt = now,
+            recurringRuleId = draft.recurringRuleId, legacyPaymentText = draft.legacyPaymentText,
+            sync = SyncMeta(editedAt = now, editedBy = user.uid, deletedAt = null, dirty = true, serverUpdatedAt = null),
+        )
+        inTransaction {
+            // A caller-supplied id may already exist: never overwrite silently.
+            entries.getById(id)?.let { record(it, HistoryReason.EDIT, now) }
+            entries.upsert(entity)
+            replaceTags(id, draft.tagIds)
+        }
+        return id
+    }
+
+    /** Overwrites an existing entry. [tagIds] null leaves the tag set untouched. */
+    suspend fun update(updated: EntryEntity, tagIds: List<String>? = null) {
+        validate(updated.kind, updated.amountPaise, updated.walletId, updated.toWalletId, updated.categoryId)
+        val now = clock.nowMs()
+        inTransaction {
+            val previous = entries.getById(updated.id) ?: throw InvalidEntry("Entry ${updated.id} does not exist")
+            record(previous, HistoryReason.EDIT, now)
+            entries.upsert(
+                updated.copy(
+                    occurredDate = toOccurredDate(updated.occurredAt, zone),
+                    sync = updated.sync.copy(editedAt = now, editedBy = user.uid, dirty = true, serverUpdatedAt = previous.sync.serverUpdatedAt),
+                ),
+            )
+            if (tagIds != null) replaceTags(updated.id, tagIds)
+        }
+    }
+
+    suspend fun softDelete(id: String) = setDeleted(id, deleted = true)
+
+    suspend fun undoDelete(id: String) = setDeleted(id, deleted = false)
+
+    /**
+     * Writes [entity] as a local edit (restore, legacy import). Any existing local row is first copied to
+     * history with [reason]. editedAt becomes now unless [keepEditedAt]; the row is always marked dirty.
+     */
+    suspend fun upsertAsLocalEdit(
+        entity: EntryEntity,
+        reason: HistoryReason,
+        keepEditedAt: Boolean = false,
+        tagIds: List<String>? = null,
+    ) {
+        val now = clock.nowMs()
+        inTransaction {
+            val previous = entries.getById(entity.id)
+            if (previous != null) record(previous, reason, now)
+            entries.upsert(
+                entity.copy(
+                    sync = entity.sync.copy(
+                        editedAt = if (keepEditedAt) entity.sync.editedAt else now,
+                        editedBy = if (keepEditedAt) entity.sync.editedBy else user.uid,
+                        dirty = true,
+                        serverUpdatedAt = previous?.sync?.serverUpdatedAt ?: entity.sync.serverUpdatedAt,
+                    ),
+                ),
+            )
+            if (tagIds != null) replaceTags(entity.id, tagIds)
+        }
+    }
+
+    fun observeRecentlyDeleted(): Flow<List<EntryEntity>> =
+        entries.observeDeletedSince(clock.nowMs() - RECENTLY_DELETED_DAYS * DAY_MS)
+
+    suspend fun historyOf(entryId: String): List<EntryHistoryEntity> = history.getByEntry(entryId)
+
+    suspend fun pruneHistory() {
+        history.deleteRecordedBefore(clock.nowMs() - HISTORY_RETENTION_DAYS * DAY_MS)
+    }
+
+    private suspend fun setDeleted(id: String, deleted: Boolean) {
+        val now = clock.nowMs()
+        inTransaction {
+            val previous = entries.getById(id) ?: throw InvalidEntry("Entry $id does not exist")
+            record(previous, if (deleted) HistoryReason.DELETE else HistoryReason.UNDELETE, now)
+            entries.upsert(
+                previous.copy(
+                    sync = previous.sync.copy(
+                        editedAt = now, editedBy = user.uid, deletedAt = if (deleted) now else null, dirty = true,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private suspend fun record(previous: EntryEntity, reason: HistoryReason, now: Long) {
+        history.insert(
+            EntryHistoryEntity(
+                entryId = previous.id, reason = reason,
+                snapshotJson = Json.encodeToString(EntryEntity.serializer(), previous), recordedAt = now,
+            ),
+        )
+    }
+
+    private suspend fun replaceTags(entryId: String, tagIds: List<String>) {
+        entryTags.deleteByEntry(entryId)
+        tagIds.distinct().forEach { entryTags.insert(EntryTagEntity(entryId, it)) }
+    }
+
+    private suspend fun inTransaction(block: suspend () -> Unit) {
+        db.useWriterConnection { it.immediateTransaction { block() } }
+    }
+
+    private fun validate(kind: EntryKind, amount: Long, walletId: String, toWalletId: String?, categoryId: String?) {
+        if (walletId.isBlank()) throw InvalidEntry("Wallet is required")
+        when (kind) {
+            EntryKind.EXPENSE, EntryKind.INCOME -> {
+                if (amount <= 0) throw InvalidEntry("Amount must be greater than zero")
+                if (categoryId.isNullOrBlank()) throw InvalidEntry("Category is required")
+            }
+            EntryKind.TRANSFER -> {
+                if (amount <= 0) throw InvalidEntry("Amount must be greater than zero")
+                if (toWalletId == null || toWalletId == walletId) throw InvalidEntry("Transfer needs a different destination wallet")
+            }
+            EntryKind.ADJUSTMENT -> if (amount == 0L) throw InvalidEntry("Adjustment amount cannot be zero")
+        }
+    }
+}

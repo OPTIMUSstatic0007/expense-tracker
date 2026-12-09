@@ -13,5 +13,6 @@ interface EntryTagDao {
     @Upsert suspend fun upsert(row: EntryTagEntity)
     @Query("SELECT * FROM entry_tags WHERE entryId = :entryId AND tagId = :tagId") suspend fun getById(entryId: String, tagId: String): EntryTagEntity?
     @Query("SELECT * FROM entry_tags") fun observeAll(): Flow<List<EntryTagEntity>>
-
+    @Query("SELECT * FROM entry_tags WHERE entryId = :entryId") suspend fun getByEntry(entryId: String): List<EntryTagEntity>
+    @Query("DELETE FROM entry_tags WHERE entryId = :entryId") suspend fun deleteByEntry(entryId: String)
 }
