@@ -192,4 +192,34 @@ class EntryRepositoryTest {
         assertTrue(f.repo.historyOf("nope").isEmpty())
         assertEquals("keep", f.db.entryDao().getById(id)!!.note)
     }
+
+    @Test
+    fun daoCallsJoinRepositoryTransactionAndRollBack() = runBlocking {
+        val f = fixture(ist)
+        val entry = EntryEntity(
+            id = "tx1", householdId = "h1", kind = EntryKind.EXPENSE, amountPaise = 100, walletId = "w1",
+            toWalletId = null, categoryId = "c1", occurredAt = t0, occurredDate = "2026-12-10", createdBy = "u1",
+            createdAt = t0, recurringRuleId = null, legacyPaymentText = null,
+            sync = com.aditya.houseledger.data.SyncMeta(editedAt = t0, editedBy = "u1"),
+        )
+        val hist = EntryHistoryEntity(entryId = "tx1", reason = HistoryReason.EDIT, snapshotJson = "{}", recordedAt = t0)
+        class Boom : RuntimeException()
+
+        assertFailsWith<Boom> {
+            f.db.writeTx {
+                f.db.entryHistoryDao().insert(hist)
+                f.db.entryDao().upsert(entry)
+                throw Boom()
+            }
+        }
+        assertNull(f.db.entryDao().getById("tx1"))
+        assertTrue(f.db.entryHistoryDao().getByEntry("tx1").isEmpty())
+
+        f.db.writeTx {
+            f.db.entryHistoryDao().insert(hist)
+            f.db.entryDao().upsert(entry)
+        }
+        assertNotNull(f.db.entryDao().getById("tx1"))
+        assertEquals(1, f.db.entryHistoryDao().getByEntry("tx1").size)
+    }
 }

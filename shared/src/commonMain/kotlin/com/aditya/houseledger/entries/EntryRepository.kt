@@ -50,7 +50,7 @@ class EntryRepository(
             recurringRuleId = draft.recurringRuleId, legacyPaymentText = draft.legacyPaymentText,
             sync = SyncMeta(editedAt = now, editedBy = user.uid, deletedAt = null, dirty = true, serverUpdatedAt = null),
         )
-        inTransaction {
+        db.writeTx {
             // A caller-supplied id may already exist: never overwrite silently.
             entries.getById(id)?.let { record(it, HistoryReason.EDIT, now) }
             entries.upsert(entity)
@@ -63,7 +63,7 @@ class EntryRepository(
     suspend fun update(updated: EntryEntity, tagIds: List<String>? = null) {
         validate(updated.kind, updated.amountPaise, updated.walletId, updated.toWalletId, updated.categoryId)
         val now = clock.nowMs()
-        inTransaction {
+        db.writeTx {
             val previous = entries.getById(updated.id) ?: throw InvalidEntry("Entry ${updated.id} does not exist")
             record(previous, HistoryReason.EDIT, now)
             entries.upsert(
@@ -91,7 +91,7 @@ class EntryRepository(
         tagIds: List<String>? = null,
     ) {
         val now = clock.nowMs()
-        inTransaction {
+        db.writeTx {
             val previous = entries.getById(entity.id)
             if (previous != null) record(previous, reason, now)
             entries.upsert(
@@ -119,7 +119,7 @@ class EntryRepository(
 
     private suspend fun setDeleted(id: String, deleted: Boolean) {
         val now = clock.nowMs()
-        inTransaction {
+        db.writeTx {
             val previous = entries.getById(id) ?: throw InvalidEntry("Entry $id does not exist")
             record(previous, if (deleted) HistoryReason.DELETE else HistoryReason.UNDELETE, now)
             entries.upsert(
@@ -146,10 +146,6 @@ class EntryRepository(
         tagIds.distinct().forEach { entryTags.insert(EntryTagEntity(entryId, it)) }
     }
 
-    private suspend fun inTransaction(block: suspend () -> Unit) {
-        db.useWriterConnection { it.immediateTransaction { block() } }
-    }
-
     private fun validate(kind: EntryKind, amount: Long, walletId: String, toWalletId: String?, categoryId: String?) {
         if (walletId.isBlank()) throw InvalidEntry("Wallet is required")
         when (kind) {
@@ -165,3 +161,7 @@ class EntryRepository(
         }
     }
 }
+
+/** The single write-transaction wrapper: DAO calls made inside [block] run in one immediate transaction. */
+internal suspend fun <T> HouseLedgerDatabase.writeTx(block: suspend () -> T): T =
+    useWriterConnection { it.immediateTransaction { block() } }
