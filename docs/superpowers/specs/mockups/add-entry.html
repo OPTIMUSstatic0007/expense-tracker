@@ -1,0 +1,93 @@
+<style>
+  .hl-wrap{display:flex;gap:36px;flex-wrap:wrap;justify-content:center;padding:8px 0 40px}
+  .hl-pick{cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:12px;border-radius:44px;padding:6px;border:3px solid transparent;transition:border-color .2s}
+  .hl-pick.selected{border-color:#2563eb}
+  .hl-cap{max-width:310px;text-align:center}
+  .hl-cap h3{margin:0 0 4px}.hl-cap p{margin:0;font-size:13px;opacity:.75;line-height:1.45}
+  .phone{width:300px;height:640px;border-radius:38px;overflow:hidden;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.25);font-family:Inter,system-ui,sans-serif;background:#f6f7fb;color:#1b1c22}
+  .phone *{box-sizing:border-box}
+  .dim{position:absolute;inset:0;background:rgba(20,22,40,.35)}
+  .ghost{padding:40px 18px;opacity:.5;font-size:13px}
+  .ghost .g{height:46px;border-radius:14px;background:#fff;margin-bottom:8px}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:26px 26px 0 0;padding:10px 16px 16px;animation:up .55s cubic-bezier(.2,.9,.25,1.05)}
+  @keyframes up{from{transform:translateY(100%)}to{transform:none}}
+  .grab{width:38px;height:4px;border-radius:4px;background:#d6d8e2;margin:0 auto 10px}
+  .seg{display:flex;background:#eef0f7;border-radius:12px;padding:3px;margin-bottom:10px}
+  .seg div{flex:1;text-align:center;font-size:12px;font-weight:600;padding:6px;border-radius:9px;color:#6b6f85}
+  .seg .on{background:#fff;color:#d14343;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .amt{text-align:center;font-size:40px;font-weight:800;letter-spacing:-.02em;margin:4px 0 2px}
+  .amt .cur{font-size:24px;opacity:.5;margin-right:4px}
+  .caret{display:inline-block;width:2px;height:34px;background:#3a5bd9;vertical-align:-4px;margin-left:2px;animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#8a8ea3;font-weight:700;margin:8px 2px 5px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-size:11.5px;padding:6px 10px;border-radius:20px;background:#eef0f7;color:#3b3f55;font-weight:500}
+  .chip.on{background:#3a5bd9;color:#fff;animation:pop .35s}
+  @keyframes pop{50%{transform:scale(1.12)}}
+  .meta{display:flex;gap:6px;margin-top:8px;font-size:11px;color:#6b6f85}
+  .meta span{background:#f6f7fb;padding:5px 8px;border-radius:9px}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+  .pad div{background:#f3f4f9;border-radius:12px;text-align:center;padding:9px 0;font-size:17px;font-weight:600}
+  .pad div:active,.pad .press{background:#dfe4fb;transform:scale(.95)}
+  .save{margin-top:10px;background:#3a5bd9;color:#fff;text-align:center;padding:12px;border-radius:14px;font-weight:700;font-size:14px;box-shadow:0 8px 18px rgba(58,91,217,.35)}
+  .input{background:#f3f4f9;border-radius:14px;padding:12px;font-size:16px;font-weight:600;margin:6px 0 4px;border:2px solid #3a5bd9}
+  .hint{font-size:10.5px;color:#8a8ea3;margin-bottom:8px}
+  .parsed{border-radius:16px;background:#f6f7fb;padding:12px;margin-top:6px}
+  .prow{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;padding:6px 0;border-bottom:1px dashed #e1e3ec;animation:fade .4s both}
+  .prow:nth-child(2){animation-delay:.12s}.prow:nth-child(3){animation-delay:.24s}.prow:nth-child(4){animation-delay:.36s}.prow:last-child{border:0}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .prow span{color:#8a8ea3}.prow b{font-weight:600}
+  .tagok{font-size:10px;background:#e3f4ec;color:#16a34a;padding:2px 7px;border-radius:9px;margin-left:6px}
+  .recent{margin-top:4px}
+  .kb{position:absolute;left:0;right:0;bottom:0;height:150px;background:#e7e9f0;display:grid;grid-template-columns:repeat(10,1fr);gap:4px;padding:8px 5px;align-content:start}
+  .kb div{background:#fff;border-radius:5px;height:30px;font-size:11px;display:grid;place-items:center;color:#444}
+</style>
+
+<h2>How should adding an entry feel?</h2>
+<p class="subtitle">You tap +, a sheet slides up from the bottom. Both are shown in the light theme (A); the dark theme (B) works the same way. Tap one, or tell me to combine them.</p>
+
+<div class="hl-wrap">
+  <div class="hl-pick" data-choice="pad" onclick="toggleSelect(this)">
+    <div class="phone">
+      <div class="ghost"><div class="g"></div><div class="g"></div><div class="g"></div></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="seg"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="amt"><span class="cur">₹</span>845<span class="caret"></span></div>
+        <div class="lbl">Category</div>
+        <div class="chips"><span class="chip on">🛒 Groceries</span><span class="chip">🥛 Milk</span><span class="chip">⚡ Bills</span><span class="chip">💊 Medical</span><span class="chip">+ more</span></div>
+        <div class="lbl">Paid from</div>
+        <div class="chips"><span class="chip">💵 Cash</span><span class="chip">🏦 Bank</span><span class="chip on">📱 UPI</span></div>
+        <div class="meta"><span>📅 Today</span><span>🏪 DMart</span><span>📝 Note</span><span># tag</span></div>
+        <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div class="press">5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+        <div class="save">Save · ₹845</div>
+      </div>
+    </div>
+    <div class="hl-cap"><h3>1 · Number pad first</h3><p>A big amount with its own number pad (and a little buzz on each tap), then tap a category and a wallet. Date, shop, note and tags are one tap away. Nothing to type. Fastest for most entries.</p></div>
+  </div>
+
+  <div class="hl-pick" data-choice="type" onclick="toggleSelect(this)">
+    <div class="phone">
+      <div class="ghost"><div class="g"></div><div class="g"></div></div>
+      <div class="dim"></div>
+      <div class="sheet" style="bottom:150px;border-radius:26px">
+        <div class="grab"></div>
+        <div class="input">groceries 845 upi dmart<span class="caret" style="height:16px;vertical-align:-3px"></span></div>
+        <div class="hint">Type it the way you'd say it, e.g. "chai 20 cash", "salary 42000 bank"</div>
+        <div class="parsed">
+          <div class="prow"><span>Amount</span><b>−₹845</b></div>
+          <div class="prow"><span>Category</span><b>🛒 Groceries<span class="tagok">matched</span></b></div>
+          <div class="prow"><span>From</span><b>📱 UPI</b></div>
+          <div class="prow"><span>Shop</span><b>DMart · Today</b></div>
+        </div>
+        <div class="lbl">Recent</div>
+        <div class="chips recent"><span class="chip">milk 62 cash</span><span class="chip">MSEB 1340 bank</span></div>
+        <div class="save">Save · ₹845</div>
+      </div>
+      <div class="kb"><div>q</div><div>w</div><div>e</div><div>r</div><div>t</div><div>y</div><div>u</div><div>i</div><div>o</div><div>p</div><div>a</div><div>s</div><div>d</div><div>f</div><div>g</div><div>h</div><div>j</div><div>k</div><div>l</div><div>⏎</div></div>
+    </div>
+    <div class="hl-cap"><h3>2 · Type it like a message</h3><p>One line of text, filled into the right fields as you type. Recent entries are one tap to repeat. Great for habits; can feel slower when you just want to tap.</p></div>
+  </div>
+</div>
+<p class="subtitle" style="text-align:center">My pick: <b>1 as the main sheet</b>, with option 2 as a "type it" box at the top of the same sheet, and in the home-screen widget and Quick Settings tile.</p>

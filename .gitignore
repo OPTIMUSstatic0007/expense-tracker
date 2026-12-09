@@ -23,3 +23,8 @@ exports/
 
 # Node modules if ever added later
 node_modules/
+# Local / secrets
+.superpowers/
+google-services.json
+**/google-services.json
+local.properties

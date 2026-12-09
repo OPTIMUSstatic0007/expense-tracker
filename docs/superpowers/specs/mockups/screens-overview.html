@@ -1,0 +1,114 @@
+<style>
+  .hl-wrap{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;padding:8px 0 30px}
+  .col{display:flex;flex-direction:column;align-items:center;gap:12px}
+  .hl-cap{max-width:300px;text-align:center}.hl-cap h3{margin:0 0 4px}.hl-cap p{margin:0;font-size:13px;opacity:.75;line-height:1.45}
+  .phone{width:300px;height:640px;border-radius:38px;overflow:hidden;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.25);font-family:Inter,system-ui,sans-serif}
+  .phone *{box-sizing:border-box}
+  .L{background:#f6f7fb;color:#1b1c22}.D{background:#000;color:#f2f2f2}
+  .hd{padding:34px 18px 8px;font-size:19px;font-weight:800}
+  .sub{padding:0 18px;font-size:11.5px;opacity:.6;margin-top:-4px}
+  /* sheet */
+  .dim{position:absolute;inset:0;background:rgba(20,22,40,.35)}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:26px 26px 0 0;padding:10px 16px 14px;animation:up .55s cubic-bezier(.2,.9,.25,1.05)}
+  @keyframes up{from{transform:translateY(100%)}}
+  .grab{width:38px;height:4px;border-radius:4px;background:#d6d8e2;margin:0 auto 8px}
+  .seg{display:flex;background:#eef0f7;border-radius:12px;padding:3px;margin-bottom:6px}
+  .seg div{flex:1;text-align:center;font-size:11.5px;font-weight:600;padding:5px;border-radius:9px;color:#6b6f85}
+  .seg .on{background:#fff;color:#d14343;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .type{font-size:11px;color:#8a8ea3;background:#f3f4f9;border-radius:10px;padding:6px 10px;margin-bottom:4px}
+  .amt{text-align:center;font-size:36px;font-weight:800;margin:2px 0}
+  .amt .cur{font-size:22px;opacity:.5;margin-right:4px}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  .chip{font-size:11px;padding:5px 9px;border-radius:20px;background:#eef0f7;color:#3b3f55}
+  .chip.on{background:#3a5bd9;color:#fff}
+  .note{margin-top:8px;border:1.5px solid #3a5bd9;border-radius:12px;padding:8px 10px;font-size:12px;color:#1b1c22;background:#fbfbfe}
+  .note small{display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:#3a5bd9;font-weight:700;margin-bottom:2px}
+  .meta{display:flex;gap:5px;margin-top:6px;font-size:10.5px;color:#6b6f85}.meta span{background:#f6f7fb;padding:4px 7px;border-radius:8px}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px}
+  .pad div{background:#f3f4f9;border-radius:11px;text-align:center;padding:7px 0;font-size:15px;font-weight:600}
+  .save{margin-top:8px;background:#3a5bd9;color:#fff;text-align:center;padding:11px;border-radius:14px;font-weight:700;font-size:13.5px}
+  /* insights dark */
+  .D .card{margin:10px 16px;background:#0d0d0d;border:1px solid #1c1c1c;border-radius:18px;padding:12px}
+  .D .k{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#8b8b8b}
+  .D .big{font-size:24px;font-weight:800;color:#7ef0b0;text-shadow:0 0 18px rgba(126,240,176,.3)}
+  .bars{display:flex;align-items:flex-end;gap:7px;height:90px;margin-top:10px}
+  .bars i{flex:1;border-radius:6px 6px 2px 2px;background:#1f2a24;animation:grow 1s cubic-bezier(.2,.8,.2,1) both}
+  .bars i.hi{background:linear-gradient(#22c55e,#14b8a6);box-shadow:0 0 12px rgba(34,197,94,.45)}
+  @keyframes grow{from{height:0!important}}
+  .mons{display:flex;gap:7px;font-size:9px;color:#777;margin-top:4px}.mons span{flex:1;text-align:center}
+  .ins{display:flex;gap:10px;align-items:center;font-size:12px;padding:8px 0;border-bottom:1px solid #1a1a1a}.ins:last-child{border:0}
+  .ins b{font-weight:600}.up{color:#ff6b6b}.dn{color:#7ef0b0}
+  .donut{width:84px;height:84px;border-radius:50%;background:conic-gradient(#22c55e 0 38%,#14b8a6 0 58%,#facc15 0 74%,#a855f7 0 86%,#333 0);display:grid;place-items:center;animation:spin 1.2s cubic-bezier(.2,.8,.2,1)}
+  .donut::after{content:'';width:54px;height:54px;border-radius:50%;background:#0d0d0d}
+  @keyframes spin{from{transform:rotate(-120deg);opacity:0}}
+  .leg{font-size:11px;line-height:1.7}.leg i{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:6px}
+  /* health light */
+  .L .card{margin:10px 16px;background:#fff;border-radius:18px;padding:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .ok{display:flex;align-items:center;gap:10px}
+  .ring{width:46px;height:46px;border-radius:50%;background:#e3f4ec;display:grid;place-items:center;font-size:22px;color:#16a34a;animation:pulse 2.4s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.35)}70%{box-shadow:0 0 0 12px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+  .row{display:flex;justify-content:space-between;font-size:12px;padding:7px 0;border-bottom:1px solid #f0f1f6}.row:last-child{border:0}
+  .row span{color:#6b6f85}.row b{font-weight:600}
+  .warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:14px;padding:10px 12px;font-size:11.5px;margin:10px 16px}
+  .warn .btn{display:inline-block;margin-top:6px;background:#ea580c;color:#fff;border-radius:9px;padding:5px 10px;font-weight:600}
+  .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 16px}
+  .acts div{background:#fff;border-radius:14px;padding:10px;font-size:11.5px;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .acts small{display:block;font-weight:400;color:#8a8ea3;font-size:10px;margin-top:2px}
+</style>
+
+<h2>Check: does this match what you want?</h2>
+<p class="subtitle">Updated add sheet (light), Insights (dark), and the new Data health screen (light). Nothing to pick here. Just tell me what's off.</p>
+
+<div class="hl-wrap">
+  <div class="col">
+    <div class="phone L">
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="type">⌨ Or type it: "groceries 845 upi dmart"</div>
+        <div class="seg"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="amt"><span class="cur">₹</span>845</div>
+        <div class="chips"><span class="chip on">🛒 Groceries</span><span class="chip">🥛 Milk</span><span class="chip">⚡ Bills</span><span class="chip">+ more</span></div>
+        <div class="chips"><span class="chip">💵 Cash</span><span class="chip">🏦 Bank</span><span class="chip on">📱 UPI</span></div>
+        <div class="note"><small>Note / description</small>Monthly ration + cleaning stuff</div>
+        <div class="meta"><span>📅 Today</span><span>🏪 DMart</span><span># tag</span></div>
+        <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+        <div class="save">Save · ₹845</div>
+      </div>
+    </div>
+    <div class="hl-cap"><h3>Add entry</h3><p>Number pad first, with the note field always on show. "Type it" box on top. Swipe down to cancel.</p></div>
+  </div>
+
+  <div class="col">
+    <div class="phone D">
+      <div class="hd">Insights</div><div class="sub">December 2026 · swipe for other months</div>
+      <div class="card"><div class="k">Spent this month</div><div class="big">₹18,240</div>
+        <div class="bars"><i style="height:55%"></i><i style="height:70%"></i><i style="height:48%"></i><i style="height:82%"></i><i style="height:64%"></i><i class="hi" style="height:74%"></i></div>
+        <div class="mons"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div></div>
+      <div class="card" style="display:flex;gap:14px;align-items:center"><div class="donut"></div>
+        <div class="leg"><div><i style="background:#22c55e"></i>Groceries 38%</div><div><i style="background:#14b8a6"></i>Bills 20%</div><div><i style="background:#facc15"></i>Medical 16%</div><div><i style="background:#a855f7"></i>Rent 12%</div></div></div>
+      <div class="card">
+        <div class="ins">🛒 <span>Groceries <b class="up">up 18%</b> vs November</span></div>
+        <div class="ins">⚡ <span>Bills <b class="dn">down 6%</b></span></div>
+        <div class="ins">🔮 <span>At this pace: <b>₹21,900</b> by 31 Dec</span></div>
+      </div>
+    </div>
+    <div class="hl-cap"><h3>Insights</h3><p>Works offline. Any month or year. Plain-language changes vs last month and a month-end forecast.</p></div>
+  </div>
+
+  <div class="col">
+    <div class="phone L">
+      <div class="hd">Data health</div><div class="sub">Replaces today's Database Center</div>
+      <div class="card ok"><div class="ring">✓</div><div><b style="font-size:14px">All safe</b><div style="font-size:11px;color:#6b6f85">Phone and cloud match</div></div></div>
+      <div class="card">
+        <div class="row"><span>Entries on phone</span><b>1,284</b></div>
+        <div class="row"><span>Entries in cloud</span><b>1,284</b></div>
+        <div class="row"><span>Last synced</span><b>2 min ago</b></div>
+        <div class="row"><span>Last off-phone backup</span><b>Today, 9:02 pm</b></div>
+      </div>
+      <div class="warn">⚠ 1 entry couldn't sync (no internet at 4:10 pm)<br><span class="btn">Retry now</span></div>
+      <div class="acts"><div>⬇ Export backup<small>Password-protected file</small></div><div>⬆ Restore<small>From a backup file</small></div><div>🗂 Restore points<small>Saved on this phone</small></div><div>📄 Export CSV<small>For Excel</small></div></div>
+    </div>
+    <div class="hl-cap"><h3>Data health</h3><p>Shows at a glance that your data is safe. Failed syncs show up with a Retry button. Every backup action is clearly labelled.</p></div>
+  </div>
+</div>

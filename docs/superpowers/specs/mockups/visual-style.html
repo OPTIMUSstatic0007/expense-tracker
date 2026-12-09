@@ -1,0 +1,150 @@
+<style>
+  .hl-wrap{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;padding:8px 0 40px}
+  .hl-pick{cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:12px;border-radius:44px;padding:6px;border:3px solid transparent;transition:border-color .2s}
+  .hl-pick.selected{border-color:#2563eb}
+  .hl-cap{max-width:300px;text-align:center}
+  .hl-cap h3{margin:0 0 4px}
+  .hl-cap p{margin:0;font-size:13px;opacity:.75;line-height:1.45}
+  .phone{width:300px;height:640px;border-radius:38px;overflow:hidden;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.25);font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+  .phone *{box-sizing:border-box}
+  .sb{display:flex;justify-content:space-between;padding:10px 22px 4px;font-size:11px;font-weight:600}
+  .top{display:flex;justify-content:space-between;align-items:center;padding:6px 18px}
+  .hi{font-size:12px;opacity:.7}.name{font-size:17px;font-weight:700}
+  .avs{display:flex;align-items:center;gap:6px}
+  .av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+  .av+.av{margin-left:-12px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+  .hero{margin:8px 16px;padding:16px;border-radius:22px}
+  .hero .lbl{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+  .hero .bal{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:4px 0 10px;animation:rise .9s cubic-bezier(.2,.8,.2,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .hero .row{display:flex;gap:14px;font-size:12px}
+  .wal{display:flex;gap:8px;padding:4px 16px;overflow:hidden}
+  .w{flex:1;border-radius:14px;padding:8px 10px;font-size:10.5px}
+  .w b{display:block;font-size:13px;margin-top:2px}
+  .bud{margin:8px 16px 4px;padding:10px 12px;border-radius:14px;font-size:11.5px}
+  .bar{height:7px;border-radius:9px;margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;width:80%;border-radius:9px;animation:fill 1.2s cubic-bezier(.2,.8,.2,1)}
+  @keyframes fill{from{width:0}}
+  .list{flex:1;overflow:hidden;padding:4px 16px}
+  .day{display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin:10px 2px 6px;opacity:.7;text-transform:uppercase;letter-spacing:.05em}
+  .tx{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:14px;margin-bottom:5px;animation:slide .5s both}
+  .tx:nth-child(2){animation-delay:.08s}.tx:nth-child(3){animation-delay:.16s}.tx:nth-child(5){animation-delay:.24s}.tx:nth-child(6){animation-delay:.32s}
+  @keyframes slide{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+  .ic{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:16px;flex-shrink:0}
+  .tm{flex:1;min-width:0}.tm b{display:block;font-size:13px}.tm span{font-size:10.5px;opacity:.65}
+  .amt{font-weight:700;font-size:13px;text-align:right}
+  .amt small{display:block;font-weight:500;font-size:9.5px;opacity:.6}
+  .nav{display:flex;justify-content:space-around;align-items:center;padding:8px 10px 14px;font-size:10px;position:relative}
+  .nav div{display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.6}
+  .nav .on{opacity:1;font-weight:700}
+  .fab{width:52px;height:52px;border-radius:18px;display:grid;place-items:center;font-size:28px;color:#fff;margin-top:-26px;opacity:1!important;animation:breathe 3s ease-in-out infinite}
+  @keyframes breathe{50%{transform:scale(1.06)}}
+
+  /* A — Material You, calm & tinted */
+  .sA{background:#f6f7fb;color:#1b1c22}
+  .sA .hero{background:linear-gradient(135deg,#3a5bd9,#6d4fd8);color:#fff}
+  .sA .w{background:#e7ebfb}.sA .w:nth-child(2){background:#e3f4ec}.sA .w:nth-child(3){background:#fbeee3}
+  .sA .bud{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.05)}.sA .bar{background:#e8eaf3}.sA .bar i{background:#f59e0b}
+  .sA .tx{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .sA .neg{color:#d14343}.sA .pos{color:#16a34a}
+  .sA .nav{background:#fff;border-top:1px solid #eceef5}.sA .fab{background:#3a5bd9;box-shadow:0 8px 18px rgba(58,91,217,.4)}
+
+  /* B — AMOLED dark, glowing cards */
+  .sB{background:#000;color:#f2f2f2}
+  .sB .hero{background:radial-gradient(120% 140% at 0% 0%,#1f3b2f 0%,#0b0b0b 60%);border:1px solid #1e1e1e}
+  .sB .hero .bal{color:#7ef0b0;text-shadow:0 0 22px rgba(126,240,176,.35)}
+  .sB .w{background:#111;border:1px solid #222}.sB .w b{color:#fff}
+  .sB .bud{background:#0d0d0d;border:1px solid #1f1f1f}.sB .bar{background:#1d1d1d}.sB .bar i{background:linear-gradient(90deg,#facc15,#fb923c);box-shadow:0 0 10px rgba(251,146,60,.6)}
+  .sB .tx{background:#0d0d0d;border:1px solid #1a1a1a}
+  .sB .ic{background:#1a1a1a!important}
+  .sB .neg{color:#ff6b6b}.sB .pos{color:#7ef0b0}
+  .sB .nav{background:#0a0a0a;border-top:1px solid #1a1a1a}.sB .fab{background:linear-gradient(135deg,#22c55e,#14b8a6);box-shadow:0 0 22px rgba(34,197,94,.5)}
+
+  /* C — Warm paper ledger */
+  .sC{background:#fbf7ef;color:#2b2620}
+  .sC .name,.sC .bal,.sC .amt{font-family:Georgia,'Times New Roman',serif}
+  .sC .hero{background:#fffdf8;border:1px solid #e9dfcc;box-shadow:0 2px 0 #e9dfcc}
+  .sC .hero .bal{color:#2b2620}
+  .sC .w{background:#f3ead9}
+  .sC .bud{background:#fffdf8;border:1px dashed #d9caa9}.sC .bar{background:#efe5d2}.sC .bar i{background:#c2410c}
+  .sC .tx{background:transparent;border-bottom:1px solid #eadfca;border-radius:0;margin-bottom:0}
+  .sC .ic{background:#f3ead9!important}
+  .sC .neg{color:#b42318}.sC .pos{color:#15803d}
+  .sC .nav{background:#fffdf8;border-top:1px solid #e9dfcc}.sC .fab{background:#2b2620;border-radius:50%}
+</style>
+
+<h2>Which look feels right for the new HouseLedger?</h2>
+<p class="subtitle">Same home screen, same data, three styles. Things move: the balance rises in, entries slide in, the budget bar fills, the sync dot pulses. Tap the one you like (or tell me what to mix).</p>
+
+<div class="hl-wrap">
+  <!-- A -->
+  <div class="hl-pick" data-choice="a" onclick="toggleSelect(this)">
+    <div class="phone sA">
+      <div class="sb"><span>9:41</span><span>●●● 5G 87%</span></div>
+      <div class="top"><div><div class="hi">Good evening</div><div class="name">Aditya</div></div>
+        <div class="avs"><span class="dot"></span><span class="av" style="background:#3a5bd9">A</span><span class="av" style="background:#d97706">M</span></div></div>
+      <div class="hero"><div class="lbl">In hand · all wallets</div><div class="bal">₹24,860.50</div>
+        <div class="row"><span>▼ Spent ₹18,240</span><span>▲ Added ₹42,000</span></div></div>
+      <div class="wal"><div class="w">Cash<b>₹3,200</b></div><div class="w">Bank<b>₹19,410</b></div><div class="w">UPI<b>₹2,250</b></div></div>
+      <div class="bud">🛒 Groceries · ₹6,420 of ₹8,000<div class="bar"><i></i></div></div>
+      <div class="list">
+        <div class="day"><span>Today</span><span>−₹907</span></div>
+        <div class="tx"><div class="ic" style="background:#e3f4ec">🛒</div><div class="tm"><b>Groceries</b><span>DMart · UPI · added by M</span></div><div class="amt neg">−₹845<small>8:12 pm</small></div></div>
+        <div class="tx"><div class="ic" style="background:#e7ebfb">🥛</div><div class="tm"><b>Milk</b><span>Amul · Cash</span></div><div class="amt neg">−₹62<small>7:05 am</small></div></div>
+        <div class="day"><span>Yesterday</span><span>+₹40,660</span></div>
+        <div class="tx"><div class="ic" style="background:#fbeee3">⚡</div><div class="tm"><b>Electricity</b><span>MSEB · Bank · #bills</span></div><div class="amt neg">−₹1,340<small>6:30 pm</small></div></div>
+        <div class="tx"><div class="ic" style="background:#e3f4ec">💼</div><div class="tm"><b>Salary</b><span>Office · Bank</span></div><div class="amt pos">+₹42,000<small>10:00 am</small></div></div>
+      </div>
+      <div class="nav"><div class="on">⌂<span>Home</span></div><div>◔<span>Insights</span></div><div class="fab">+</div><div>◎<span>Budgets</span></div><div>☰<span>More</span></div></div>
+    </div>
+    <div class="hl-cap"><h3>A · Calm &amp; colourful</h3><p>Material You: soft tinted cards, gradient balance card, colours can follow your wallpaper. Friendly, modern Android.</p></div>
+  </div>
+
+  <!-- B -->
+  <div class="hl-pick" data-choice="b" onclick="toggleSelect(this)">
+    <div class="phone sB">
+      <div class="sb"><span>9:41</span><span>●●● 5G 87%</span></div>
+      <div class="top"><div><div class="hi">Good evening</div><div class="name">Aditya</div></div>
+        <div class="avs"><span class="dot"></span><span class="av" style="background:#14b8a6">A</span><span class="av" style="background:#a855f7">M</span></div></div>
+      <div class="hero"><div class="lbl">In hand · all wallets</div><div class="bal">₹24,860.50</div>
+        <div class="row"><span style="color:#ff8a8a">▼ ₹18,240</span><span style="color:#7ef0b0">▲ ₹42,000</span></div></div>
+      <div class="wal"><div class="w">Cash<b>₹3,200</b></div><div class="w">Bank<b>₹19,410</b></div><div class="w">UPI<b>₹2,250</b></div></div>
+      <div class="bud">🛒 Groceries · ₹6,420 of ₹8,000<div class="bar"><i></i></div></div>
+      <div class="list">
+        <div class="day"><span>Today</span><span>−₹907</span></div>
+        <div class="tx"><div class="ic">🛒</div><div class="tm"><b>Groceries</b><span>DMart · UPI · added by M</span></div><div class="amt neg">−₹845<small>8:12 pm</small></div></div>
+        <div class="tx"><div class="ic">🥛</div><div class="tm"><b>Milk</b><span>Amul · Cash</span></div><div class="amt neg">−₹62<small>7:05 am</small></div></div>
+        <div class="day"><span>Yesterday</span><span>+₹40,660</span></div>
+        <div class="tx"><div class="ic">⚡</div><div class="tm"><b>Electricity</b><span>MSEB · Bank · #bills</span></div><div class="amt neg">−₹1,340<small>6:30 pm</small></div></div>
+        <div class="tx"><div class="ic">💼</div><div class="tm"><b>Salary</b><span>Office · Bank</span></div><div class="amt pos">+₹42,000<small>10:00 am</small></div></div>
+      </div>
+      <div class="nav"><div class="on">⌂<span>Home</span></div><div>◔<span>Insights</span></div><div class="fab">+</div><div>◎<span>Budgets</span></div><div>☰<span>More</span></div></div>
+    </div>
+    <div class="hl-cap"><h3>B · Dark &amp; glowing</h3><p>Pure black (battery-friendly on your phone), neon-green money, glowing budget bar. Feels like a premium fintech app. Light mode would be a softer version.</p></div>
+  </div>
+
+  <!-- C -->
+  <div class="hl-pick" data-choice="c" onclick="toggleSelect(this)">
+    <div class="phone sC">
+      <div class="sb"><span>9:41</span><span>●●● 5G 87%</span></div>
+      <div class="top"><div><div class="hi">Good evening</div><div class="name">Aditya</div></div>
+        <div class="avs"><span class="dot"></span><span class="av" style="background:#7c5c3b">A</span><span class="av" style="background:#c2410c">M</span></div></div>
+      <div class="hero"><div class="lbl">In hand · all wallets</div><div class="bal">₹24,860.50</div>
+        <div class="row"><span>Spent ₹18,240</span><span>Added ₹42,000</span></div></div>
+      <div class="wal"><div class="w">Cash<b>₹3,200</b></div><div class="w">Bank<b>₹19,410</b></div><div class="w">UPI<b>₹2,250</b></div></div>
+      <div class="bud">Groceries · ₹6,420 of ₹8,000<div class="bar"><i></i></div></div>
+      <div class="list">
+        <div class="day"><span>Today</span><span>−₹907</span></div>
+        <div class="tx"><div class="ic">🛒</div><div class="tm"><b>Groceries</b><span>DMart · UPI · added by M</span></div><div class="amt neg">−₹845<small>8:12 pm</small></div></div>
+        <div class="tx"><div class="ic">🥛</div><div class="tm"><b>Milk</b><span>Amul · Cash</span></div><div class="amt neg">−₹62<small>7:05 am</small></div></div>
+        <div class="day"><span>Yesterday</span><span>+₹40,660</span></div>
+        <div class="tx"><div class="ic">⚡</div><div class="tm"><b>Electricity</b><span>MSEB · Bank · #bills</span></div><div class="amt neg">−₹1,340<small>6:30 pm</small></div></div>
+        <div class="tx"><div class="ic">💼</div><div class="tm"><b>Salary</b><span>Office · Bank</span></div><div class="amt pos">+₹42,000<small>10:00 am</small></div></div>
+      </div>
+      <div class="nav"><div class="on">⌂<span>Home</span></div><div>◔<span>Insights</span></div><div class="fab">+</div><div>◎<span>Budgets</span></div><div>☰<span>More</span></div></div>
+    </div>
+    <div class="hl-cap"><h3>C · Warm paper ledger</h3><p>A modern take on a household account book: cream paper, ruled entries, serif numbers. Calm and personal, closest to the "ledger" idea.</p></div>
+  </div>
+</div>
