@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "dd20ea8f83b92e6aa4764cafacfa6129",
+    "identityHash": "97edc8929d02f2dd1ba74fc45cd590db",
     "entities": [
       {
         "tableName": "entries",
@@ -422,7 +422,18 @@
             "entryId",
             "tagId"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_entry_tags_tagId",
+            "unique": false,
+            "columnNames": [
+              "tagId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_entry_tags_tagId` ON `${TABLE_NAME}` (`tagId`)"
+          }
+        ]
       },
       {
         "tableName": "budgets",
@@ -834,7 +845,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'dd20ea8f83b92e6aa4764cafacfa6129')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '97edc8929d02f2dd1ba74fc45cd590db')"
     ]
   }
 }
