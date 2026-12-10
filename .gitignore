@@ -29,3 +29,9 @@ google-services.json
 **/google-services.json
 local.properties
 tools/legacy-dump/service-account.json
+
+keystore.properties
+*.jks
+*.keystore
+firebase/node_modules/
+firebase/*-debug.log

@@ -10,6 +10,9 @@
         android:label="HouseLedger"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="${crashlyticsEnabled}" />
         <!-- WorkManager is configured by HouseLedgerApp (Koin worker factory), so drop the default initializer. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
