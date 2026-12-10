@@ -274,7 +274,7 @@ androidApp/src/main/kotlin/com/aditya/houseledger/android/
     - `suspend fun createInvite(invite: Invite): Boolean` (false when the code already exists, so the caller retries with a new code)
     - `suspend fun readInvite(code: String): Invite?`
     - `suspend fun deleteInvite(code: String)`
-    - `suspend fun joinHousehold(hid: String, code: String, me: RemoteMember)` (the single update Plan 2's rules allow: add only `me` with role MEMBER, with `joinCode`)
+    - `suspend fun joinHousehold(hid: String, code: String, me: RemoteMember)` (the single update Plan 2's rules allow: add only `me` with role MEMBER, with `joinCode` written INSIDE the joiner's own member entry `members.<uid>.joinCode`, never as a top-level household field, which the rules forbid; ruling R10)
     - `suspend fun removeMember(hid: String, uid: String)` (owner only)
     - `suspend fun renameHousehold(hid: String, name: String)`
   - `sealed class CloudError : Exception() { object NotAMember; object InviteExpired; object InviteNotFound; data class Other(cause) }`. `FirestoreCloudStore` maps `PERMISSION_DENIED` on household paths to `NotAMember`. `SyncEngine` catches `NotAMember` from any call and sets `AccountSession.membershipLost: StateFlow<Boolean>` to true instead of recording row failures; dirty rows stay dirty. Test `notAMemberSetsFlagWithoutFailures`: the fake throws `NotAMember` on push → `membershipLost == true`, `sync_failures` empty, rows still dirty.

@@ -37,7 +37,7 @@
 - Pull window: `updatedAt > cursor − 5 minutes` per collection, tombstones included.
 - Signing out closes the database and deletes nothing. One database file per account: `houseledger-<uid>.db`.
 - Secrets never enter git: `google-services.json` (already ignored), `keystore.properties`, `*.jks`/`*.keystore`, `tools/legacy-dump/service-account.json`.
-- Test commands: `./gradlew :shared:desktopTest`, `./gradlew :androidApp:assembleDebug`, `./gradlew :androidApp:connectedDebugAndroidTest` (emulator or phone), `cd firebase && npm test` (rules, starts the emulator itself).
+- Test commands: `./gradlew :shared:desktopTest`, `./gradlew :androidApp:assembleDebug`, `./gradlew :androidApp:connectedDebugAndroidTest` (emulator or phone until Checkpoint C; once the owner's phone holds real data it runs on the EMULATOR only, never on the phone: the debug build shares the applicationId, and the test run uninstalls the app afterwards, which wipes `houseledger-<uid>.db`, the restore points and any unsynced rows; ruling R16), `cd firebase && npm test` (rules, starts the emulator itself).
 
 ## Review Focus
 
@@ -61,7 +61,7 @@ The owner does these by hand; the executor stops and asks when it reaches one.
 
 **Checkpoint B (after Task 2, before Task 8 runs against real data):** run the legacy dump tool once and keep the JSON off the phone and off the laptop (spec §12 pre-step). In the old app: Database Center → Sync Now (nothing pending), then export CSV and keep it off the phone.
 
-**Checkpoint C (after Task 14):** the end-to-end run on the owner's phone (Task 14 Step 4).
+**Checkpoint C (after Task 14):** the end-to-end run on the owner's phone with the RELEASE-signed build (Task 14 Step 4; ruling R16).
 
 ---
 
@@ -363,7 +363,7 @@ androidApp/src/androidTest/.../FirestoreCloudStoreTest.kt, SyncWorkerTest.kt
 - Produces: rules the app and Plan 4's invite flow rely on:
   - `users/{uid}/transactions/{id}`: exactly the access in the owner's console copy (the old app keeps working; spec §12). The new app only reads it.
   - `users/{uid}`: read/write only by `uid`.
-  - `households/{hid}`: create when `ownerUid == auth.uid` and `members` has exactly the key `auth.uid` with role `OWNER`; read by members; update by members, except that changing `members` other than adding yourself needs the owner; **join** = an update whose only `members` change adds `auth.uid` with role `MEMBER`, carrying `joinCode` such that `invites/{joinCode}` exists with `hid == hid` and `expiresAt > request.time`.
+  - `households/{hid}`: create when `ownerUid == auth.uid` and `members` has exactly the key `auth.uid` with role `OWNER`; read by members; update by members, except that changing `members` other than adding yourself needs the owner; **join** = an update whose only `members` change adds `auth.uid` with role `MEMBER`, carrying `joinCode` INSIDE the joiner's own member entry (`members.<uid>.joinCode`, never a top-level household field: the rules forbid top-level `joinCode`) such that `invites/{joinCode}` exists with `hid == hid` and `expiresAt > request.time` (ruling R10).
   - `households/{hid}/{collection}/{id}`: read/write only by members; writes must set `editedBy` to a uid that is a key of the household's `members` map (a restore can keep another member's last edit), `updatedAt == request.time` and `schema is int`; no deletes (soft deletes only).
   - `invites/{code}`: create by a member of `hid` with `createdBy == auth.uid` and `expiresAt <= request.time + 48h`; `get` by any signed-in user; no `list`; delete by its creator.
 - [ ] **Step 1: Write the failing tests** (`node:test` + `@firebase/rules-unit-testing`, `initializeTestEnvironment` with `firestore.rules`):
@@ -458,6 +458,15 @@ androidApp/src/androidTest/.../FirestoreCloudStoreTest.kt, SyncWorkerTest.kt
 - [ ] **Step 1: Build it** and run `./gradlew :androidApp:assembleDebug`. Expected: BUILD SUCCESSFUL.
 - [ ] **Step 2: Emulator run with a test Google account** (not the owner's real account): sign in → household created in the cloud (check in the console) → add a test entry from a temporary debug button → it appears in Firestore with `schema = 1`, `editedBy = uid`, server `updatedAt` → delete it in the console's data (set `deletedAt`) → it disappears on the phone after Sync now. Sign out → sign in → nothing lost.
 - [ ] **Step 3: Owner deploys the rules:** `cd firebase && npx firebase deploy --only firestore:rules` (owner runs it; it changes the live project). Then check the old app still syncs.
-- [ ] **Step 4: Owner checkpoint C, on the owner's phone with the real account:** install the debug build, sign in, let it import. Compare the phone count and the cloud count, and the import report's counts with the old app's entry count. Record the numbers in the PR description.
-- [ ] **Step 5: Final checks.** `./gradlew :shared:desktopTest :androidApp:assembleDebug :androidApp:connectedDebugAndroidTest`, `cd firebase && npm test`, `git grep -n fallbackToDestructive -- shared androidApp` (empty), `git status --short app/` (only the owner's `app/release` changes).
+- [ ] **Step 4: Owner checkpoint C, on the owner's phone with the real account, using the RELEASE build (ruling R16).** The debug build shares the applicationId but has Crashlytics off, and `connectedDebugAndroidTest` uninstalls it after a run (wiping the account's database and restore points), so it never goes on the phone that holds real data.
+  - Build and install: `./gradlew :androidApp:assembleRelease`, then `adb install androidApp/build/outputs/apk/release/androidApp-release.apk`.
+  - From then on a debug install on that phone fails with a signature mismatch. That is by design: never uninstall the app to "fix" it (uninstalling deletes the real data). Debug builds and `connectedDebugAndroidTest` go to the emulator.
+  - Owner order (the first legacy import runs automatically at sign-in, so the old app must have flushed everything before the new app signs in):
+    1. Deploy the rules (Step 3).
+    2. Open the old app → Database Center → Sync Now, so its queue (unsynced since July) flushes to `users/{uid}/transactions`.
+    3. Compare the legacy Firestore count (console, or the dump tool's count) with the old app's own entry count; they must match before going on.
+    4. Run the legacy dump (Checkpoint B) and keep the JSON off the phone and off the laptop.
+    5. Test-account run of the release build (sign in with the test Google account: household created, a test entry syncs, sign out).
+    6. Real-account sign-in on the release build; let it import. Compare the phone count and the cloud count, and the import report's counts with the old app's entry count. Record the numbers in the PR description.
+- [ ] **Step 5: Final checks.** `./gradlew :shared:desktopTest :androidApp:assembleDebug :androidApp:connectedDebugAndroidTest` (connected tests on the emulator only, never on the owner's phone), `cd firebase && npm test`, `git grep -n fallbackToDestructive -- shared androidApp` (empty), `git status --short app/` (only the owner's `app/release` changes).
 - [ ] **Step 6: Commit.** `git commit -m "feat(android): debug screen for sign-in, import and sync"`
