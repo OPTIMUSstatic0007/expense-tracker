@@ -21,8 +21,10 @@ class AccountDataRemover(
     private val deleteDbFiles: (uid: String) -> Unit,
     private val clock: Clock,
 ) {
-    suspend fun check(): RemovalCheck {
-        val db = sessions.requireCurrent().db
+    suspend fun check(): RemovalCheck = check(sessions.requireCurrent())
+
+    private suspend fun check(session: AccountSession): RemovalCheck {
+        val db = session.db
         val dirty = listOf(
             db.entryDao().observeDirtyCount(),
             db.walletDao().observeDirtyCount(),
@@ -43,7 +45,13 @@ class AccountDataRemover(
         val result = check()
         check(result == RemovalCheck.Ready) { "account data removal is not allowed: $result" }
         session.points.create(PointKind.BEFORE_ACTION, "before remove data")
-        sessions.signOut()
+        // The point copy takes a while; re-check right before closing so an edit made meanwhile aborts the removal.
+        var final: RemovalCheck = RemovalCheck.Ready
+        val signedOut = sessions.signOutIf { s ->
+            final = check(s)
+            final == RemovalCheck.Ready
+        }
+        check(signedOut) { "account data removal is not allowed: $final" }
         deleteDbFiles(session.user.uid)
     }
 

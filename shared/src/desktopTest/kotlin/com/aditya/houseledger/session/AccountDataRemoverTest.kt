@@ -102,4 +102,30 @@ class AccountDataRemoverTest {
         assertTrue(s.points.list().isEmpty())
         m.signOut()
     }
+
+    @Test
+    fun editDuringPointCreationAbortsRemoval() = runBlocking {
+        val m = testSessionManager(tmp.root, clock, cloud)
+        val s = cleanSession(m, 1)
+        val real = s.points
+        val hooked = object : com.aditya.houseledger.backup.points.RestorePoints by real {
+            override suspend fun create(kind: PointKind, label: String) =
+                real.create(kind, label).also { s.addOneEntry() } // an edit lands while the point is being made
+        }
+        val wrapped = AccountSession(
+            s.user, s.db, s.entries, s.ledger, hooked, s.bootstrap, s.clock, s.ids, cloud,
+        )
+        val m2 = SessionManager { wrapped }
+        val remover2 = AccountDataRemover(m2, { uid -> dbFiles(uid).forEach { it.delete() } }, clock)
+        m2.signIn(s.user)
+        try {
+            remover2.remove()
+            fail("expected IllegalStateException")
+        } catch (_: IllegalStateException) {
+        }
+        assertTrue(File(tmp.root, "houseledger-A.db").exists())
+        assertEquals(wrapped, m2.current.value)
+        assertTrue(wrapped.db.entryDao().getDirty().isNotEmpty())
+        m2.signOut()
+    }
 }

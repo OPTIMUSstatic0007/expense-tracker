@@ -28,5 +28,14 @@ class SessionManager(private val open: suspend (SignedInUser) -> AccountSession)
         existing.shutdown()
     }
 
+    /** Signs out only if [guard] approves the open session, evaluated under the session lock just before closing. */
+    suspend fun signOutIf(guard: suspend (AccountSession) -> Boolean): Boolean = lock.withLock {
+        val existing = state.value ?: return@withLock false
+        if (!guard(existing)) return@withLock false
+        state.value = null
+        existing.shutdown()
+        true
+    }
+
     fun requireCurrent(): AccountSession = state.value ?: throw IllegalStateException("not signed in")
 }
