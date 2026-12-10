@@ -240,6 +240,67 @@ class LegacyImporterTest {
     }
 
     @Test
+    fun remapSurvivesUnchangedReimport(): Unit = runBlocking {
+        val imp = importer()
+        val rows = listOf(tx("m1", note = json("Mom")))
+        imp.import(rows)
+        clock.now += 1000
+        imp.remapPaymentText("Mom", ids.cash)
+        val historyBefore = repo.historyOf("m1").size
+        val report = imp.import(rows)
+        assertEquals(1, report.unchanged)
+        assertTrue(report.clashes.isEmpty())
+        assertTrue(report.unmatchedPaymentTexts.isEmpty())
+        assertEquals(historyBefore, repo.historyOf("m1").size)
+        assertEquals(ids.cash, db.entryDao().getById("m1")!!.walletId)
+    }
+
+    @Test
+    fun remapSurvivesNewerLegacyChange(): Unit = runBlocking {
+        val imp = importer()
+        imp.import(listOf(tx("m1", 100.0, note = json("Mom"))))
+        clock.now += 1000
+        imp.remapPaymentText("Mom", ids.cash)
+        val report = imp.import(listOf(tx("m1", 300.0, note = json("Mom"), updatedAt = clock.now + 5000)))
+        assertEquals(1, report.updated)
+        assertTrue(report.unmatchedPaymentTexts.isEmpty())
+        val e = db.entryDao().getById("m1")!!
+        assertEquals(30000, e.amountPaise)
+        assertEquals(ids.cash, e.walletId)
+    }
+
+    @Test
+    fun clashIsReportedOncePerLegacyVersion(): Unit = runBlocking {
+        val imp = importer()
+        imp.import(listOf(tx("X", 100.0)))
+        clock.now += 1000
+        repo.update(db.entryDao().getById("X")!!.copy(amountPaise = 999_00))
+        val changed = listOf(tx("X", 500.0))
+        assertEquals(listOf("X"), imp.import(changed).clashes)
+        assertTrue(imp.import(changed).clashes.isEmpty())
+        assertEquals(1, repo.historyOf("X").count { it.reason == HistoryReason.IMPORT_CLASH })
+    }
+
+    @Test
+    fun unchangedAndClashedRowsHaveNoSideEffects(): Unit = runBlocking {
+        val imp = importer()
+        imp.import(listOf(tx("P", category = "Pets"), tx("Q")))
+        val cats = db.categoryDao().getAll().size
+        val report = imp.import(listOf(tx("P", category = "Pets"), tx("Q")))
+        assertEquals(2, report.unchanged)
+        assertEquals(cats, db.categoryDao().getAll().size)
+        assertEquals(0, report.expenseDefaultedToCash)
+
+        // a clashed row with a brand-new category does not create it
+        clock.now += 1000
+        repo.update(db.entryDao().getById("Q")!!.copy(note = "mine"))
+        val r2 = imp.import(listOf(tx("Q", 77.0, category = "Birds")))
+        assertEquals(listOf("Q"), r2.clashes)
+        assertEquals(cats, db.categoryDao().getAll().size)
+        assertEquals(0, r2.expenseDefaultedToCash)
+    }
+
+    @Test
     fun makesBeforeImportPoint(): Unit = runBlocking {
         val imp = importer()
         val report = imp.import(listOf(tx("p1x")))

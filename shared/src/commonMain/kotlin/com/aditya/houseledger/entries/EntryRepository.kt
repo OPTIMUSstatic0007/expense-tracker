@@ -120,6 +120,11 @@ class EntryRepository(
         record(snapshot, reason, clock.nowMs())
     }
 
+    /** The snapshot of the most recent history row of [entryId] recorded under [reason], if any. */
+    suspend fun latestHistorySnapshot(entryId: String, reason: HistoryReason): EntryEntity? =
+        history.getByEntry(entryId).lastOrNull { it.reason == reason }
+            ?.let { Json.decodeFromString(EntryEntity.serializer(), it.snapshotJson) }
+
     fun observeRecentlyDeleted(): Flow<List<EntryEntity>> =
         entries.observeDeletedSince(clock.nowMs() - RECENTLY_DELETED_DAYS * DAY_MS)
 

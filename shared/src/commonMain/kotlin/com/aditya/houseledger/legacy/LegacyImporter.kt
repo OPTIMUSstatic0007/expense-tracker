@@ -72,8 +72,8 @@ class LegacyImporter(
             val matcher = CategoryMatcher(db.categoryDao().getAll().filter { it.sync.deletedAt == null })
             for (row in legacy) {
                 if (row.deleted && firstImport) continue
-                val mapped = map(row, matcher, c)
-                if (mapped == null) c.rejected++ else apply(row, mapped, c)
+                val plan = map(row, matcher)
+                if (plan == null) c.rejected++ else apply(row, plan, matcher, c)
             }
             db.syncStateDao().upsert(SyncStateEntity(LEGACY_FIRST_IMPORT_KEY, "true"))
         }
@@ -91,24 +91,46 @@ class LegacyImporter(
         targets.size
     }
 
-    private suspend fun apply(row: LegacyTransaction, mapped: EntryEntity, c: Counters) {
+    /** A mapped row plus what must happen only if it is actually written (new category, report counters). */
+    private class Plan(val entity: EntryEntity, val newCategoryName: String?, val outcome: WalletOutcome, val paymentText: String)
+
+    private suspend fun apply(row: LegacyTransaction, plan: Plan, matcher: CategoryMatcher, c: Counters) {
+        val mapped = plan.entity
         val local = db.entryDao().getById(row.id)
         val localNewer = local != null && local.sync.editedAt > row.updatedAt
+        suspend fun write(counted: Boolean) {
+            val withCategory = plan.newCategoryName
+                ?.let { mapped.copy(categoryId = createCategory(it, mapped.kind, matcher).id) } ?: mapped
+            entries.upsertAsLocalEdit(withCategory, HistoryReason.LEGACY_IMPORT, keepEditedAt = true)
+            if (counted) count(plan, c)
+        }
         when {
             row.deleted -> when {
-                local == null -> { entries.upsertAsLocalEdit(mapped, HistoryReason.LEGACY_IMPORT, keepEditedAt = true); c.tombstoned++ }
+                local == null -> { write(counted = false); c.tombstoned++ }
                 local.sync.deletedAt != null -> c.unchanged++
                 localNewer -> clash(mapped, c)
                 else -> { entries.softDelete(row.id); c.tombstoned++ }
             }
-            local == null -> { entries.upsertAsLocalEdit(mapped, HistoryReason.LEGACY_IMPORT, keepEditedAt = true); c.created++ }
+            local == null -> { write(counted = true); c.created++ }
             sameContent(local, mapped) -> c.unchanged++
             localNewer -> clash(mapped, c)
-            else -> { entries.upsertAsLocalEdit(mapped, HistoryReason.LEGACY_IMPORT, keepEditedAt = true); c.updated++ }
+            else -> { write(counted = true); c.updated++ }
         }
     }
 
+    private fun count(plan: Plan, c: Counters) {
+        when (plan.outcome) {
+            WalletOutcome.DEFAULT_BANK -> c.incomeToBank++
+            WalletOutcome.DEFAULT_CASH -> c.expenseToCash++
+            WalletOutcome.OTHER -> if (plan.paymentText.isNotBlank()) c.unmatched.merge(plan.paymentText, 1, Int::plus)
+            WalletOutcome.MATCHED -> Unit
+        }
+    }
+
+    /** Keeps the local row; records and reports each distinct legacy version once. */
     private suspend fun clash(mapped: EntryEntity, c: Counters) {
+        val seen = entries.latestHistorySnapshot(mapped.id, HistoryReason.IMPORT_CLASH)
+        if (seen != null && sameContent(seen, mapped)) return
         entries.recordHistory(mapped.id, HistoryReason.IMPORT_CLASH, mapped)
         c.clashes += mapped.id
     }
@@ -119,8 +141,8 @@ class LegacyImporter(
         a.occurredAt == b.occurredAt && a.occurredDate == b.occurredDate &&
         a.legacyPaymentText == b.legacyPaymentText && a.sync.deletedAt == b.sync.deletedAt
 
-    /** The new-app entry for [row], or null when the row cannot be imported. Counts wallet defaults as a side effect. */
-    private suspend fun map(row: LegacyTransaction, matcher: CategoryMatcher, c: Counters): EntryEntity? {
+    /** The plan for [row], or null when it cannot be imported. No writes except a missing Other wallet. */
+    private suspend fun map(row: LegacyTransaction, matcher: CategoryMatcher): Plan? {
         val kind = when (row.type) {
             "Debit" -> EntryKind.EXPENSE
             "Credit" -> EntryKind.INCOME
@@ -131,23 +153,25 @@ class LegacyImporter(
         if (paise <= 0) return null
 
         val (notes, payee, paymentText) = parseNote(row.note)
-        val category = matcher.find(row.category) ?: createCategory(row.category, kind, matcher)
-        val wallet = wallets.resolve(paymentText, kind)
-        when (wallet.outcome) {
-            WalletOutcome.DEFAULT_BANK -> c.incomeToBank++
-            WalletOutcome.DEFAULT_CASH -> c.expenseToCash++
-            WalletOutcome.OTHER -> if (paymentText.isNotBlank()) c.unmatched.merge(paymentText, 1, Int::plus)
-            WalletOutcome.MATCHED -> Unit
+        val category = matcher.find(row.category)
+        var wallet = wallets.resolve(paymentText, kind)
+        if (wallet.outcome == WalletOutcome.OTHER) {
+            // The user moved this entry out of Other (remapPaymentText): respect that.
+            val local = db.entryDao().getById(row.id)
+            if (local != null && local.legacyPaymentText == paymentText.ifBlank { null } && local.walletId != wallet.walletId) {
+                wallet = ResolvedWallet(local.walletId, WalletOutcome.MATCHED)
+            }
         }
-        return EntryEntity(
+        val entity = EntryEntity(
             id = row.id, householdId = householdId, kind = kind, amountPaise = paise, walletId = wallet.walletId,
-            toWalletId = null, categoryId = category.id, payee = payee, note = notes, occurredAt = row.createdAt,
+            toWalletId = null, categoryId = category?.id, payee = payee, note = notes, occurredAt = row.createdAt,
             occurredDate = toOccurredDate(row.createdAt, zone), createdBy = ownerUid, createdAt = row.createdAt,
             recurringRuleId = null, legacyPaymentText = paymentText.ifBlank { null },
             sync = SyncMeta(
                 editedAt = row.updatedAt, editedBy = ownerUid, deletedAt = if (row.deleted) row.updatedAt else null, dirty = true,
             ),
         )
+        return Plan(entity, row.category.takeIf { category == null }, wallet.outcome, paymentText)
     }
 
     private data class ParsedNote(val note: String, val payee: String, val paymentText: String)
