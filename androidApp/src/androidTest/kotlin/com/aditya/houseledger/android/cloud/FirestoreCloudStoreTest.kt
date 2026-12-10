@@ -130,6 +130,17 @@ class FirestoreCloudStoreTest {
     }
 
     @Test
+    fun changesFailsWhenListenerDenied() = runBlocking {
+        val foreign = "h-${UUID.randomUUID()}" // not a household this user belongs to; rules deny the listeners
+        val err = withTimeout(15_000) {
+            runCatching { store.changes(foreign).collect { } }.exceptionOrNull()
+        }
+        assertTrue("expected FirebaseFirestoreException but got $err", err is com.google.firebase.firestore.FirebaseFirestoreException)
+        assertEquals(com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            (err as com.google.firebase.firestore.FirebaseFirestoreException).code)
+    }
+
+    @Test
     fun countLiveIgnoresTombstones() = runBlocking {
         store.push(hid, CloudCollection.WALLETS, "a", wallet("A", 1)) { false }
         store.push(hid, CloudCollection.WALLETS, "b", wallet("B", 2)) { false }

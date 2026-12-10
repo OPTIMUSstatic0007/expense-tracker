@@ -68,11 +68,11 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
     override fun changes(hid: String): Flow<Unit> = callbackFlow {
         val regs = mutableListOf<ListenerRegistration>()
         regs += household(hid).addSnapshotListener(MetadataChanges.EXCLUDE) { _, err ->
-            if (err == null) trySend(Unit)
+            if (err == null) trySend(Unit) else close(err)
         }
         for (c in CloudCollection.entries) {
             regs += collection(hid, c).addSnapshotListener(MetadataChanges.EXCLUDE) { _, err ->
-                if (err == null) trySend(Unit)
+                if (err == null) trySend(Unit) else close(err)
             }
         }
         awaitClose { regs.forEach { it.remove() } }
