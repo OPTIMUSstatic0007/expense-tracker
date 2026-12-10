@@ -1,0 +1,86 @@
+package com.aditya.houseledger.sync
+
+import com.aditya.houseledger.legacy.LegacyTransaction
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.serialization.json.JsonObject
+
+/** One successful push, for assertions. */
+data class FakeWrite(val hid: String, val collection: CloudCollection, val id: String, val fields: JsonObject, val updatedAtMs: Long)
+
+/**
+ * In-memory [CloudStore]. [serverClock] is the fake server time; every stamp is forced strictly greater than
+ * the previous one so ordering is deterministic even when the clock does not move.
+ */
+class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
+    private val docs = mutableMapOf<Triple<String, CloudCollection, String>, RemoteDoc>()
+    private val failures = mutableMapOf<Pair<CloudCollection, String>, Throwable>()
+    private val households = mutableMapOf<String, RemoteHousehold>()
+    private val profiles = mutableMapOf<String, UserProfile>()
+    private val changeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
+    private var lastStamp = Long.MIN_VALUE
+
+    val writes = mutableListOf<FakeWrite>()
+    val legacy = mutableMapOf<String, List<LegacyTransaction>>()
+
+    private fun stamp(): Long {
+        lastStamp = maxOf(serverClock(), lastStamp + 1)
+        return lastStamp
+    }
+
+    fun failNext(collection: CloudCollection, id: String, error: Throwable) {
+        failures[collection to id] = error
+    }
+
+    fun setRemote(hid: String, collection: CloudCollection, doc: RemoteDoc) {
+        docs[Triple(hid, collection, doc.id)] = doc.copy(updatedAtMs = doc.updatedAtMs ?: stamp())
+        changeFlow.tryEmit(Unit)
+    }
+
+    fun remote(hid: String, collection: CloudCollection, id: String): RemoteDoc? = docs[Triple(hid, collection, id)]
+
+    override suspend fun push(
+        hid: String,
+        collection: CloudCollection,
+        id: String,
+        fields: JsonObject,
+        remoteWins: (RemoteDoc) -> Boolean,
+    ): PushOutcome {
+        failures.remove(collection to id)?.let { throw it }
+        val key = Triple(hid, collection, id)
+        docs[key]?.let { if (remoteWins(it)) return PushOutcome.RemoteWon(it) }
+        val at = stamp()
+        docs[key] = RemoteDoc(id, fields, at)
+        writes += FakeWrite(hid, collection, id, fields, at)
+        changeFlow.tryEmit(Unit)
+        return PushOutcome.Written(at)
+    }
+
+    override suspend fun pullSince(hid: String, collection: CloudCollection, sinceMs: Long): List<RemoteDoc> =
+        docs.filterKeys { it.first == hid && it.second == collection }.values
+            .filter { (it.updatedAtMs ?: 0L) > sinceMs }
+            .sortedBy { it.updatedAtMs }
+
+    override fun changes(hid: String): Flow<Unit> = changeFlow.asSharedFlow()
+
+    override suspend fun readHousehold(hid: String): RemoteHousehold? = households[hid]
+
+    override suspend fun createHousehold(h: RemoteHousehold) {
+        households[h.id] = h
+        changeFlow.tryEmit(Unit)
+    }
+
+    override suspend fun readUserProfile(uid: String): UserProfile? = profiles[uid]
+
+    override suspend fun writeUserProfile(p: UserProfile) {
+        profiles[p.uid] = p
+    }
+
+    override suspend fun countLive(hid: String, collection: CloudCollection): Long =
+        docs.filterKeys { it.first == hid && it.second == collection }.values
+            .count { it.fields["deletedAt"].let { d -> d == null || d is kotlinx.serialization.json.JsonNull } }
+            .toLong()
+
+    override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> = legacy[uid].orEmpty()
+}
