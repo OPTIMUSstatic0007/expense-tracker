@@ -62,7 +62,7 @@ suspend fun seedLedger(db: HouseLedgerDatabase, clock: FixedClock = FixedClock(n
     db.walletDao().upsert(bank.copy(openingBalancePaise = 5_000_00))
     val cash = wallets.getValue("Cash").id
     val upi = wallets.getValue("UPI").id
-    val repo = EntryRepository(db, clock, ids, fixtureUser, householdId, fixtureZone)
+    val repo = EntryRepository(db, clock, ids, fixtureUser, { householdId }, fixtureZone)
 
     suspend fun add(
         kind: EntryKind, paise: Long, wallet: String, date: String, cat: String? = null,

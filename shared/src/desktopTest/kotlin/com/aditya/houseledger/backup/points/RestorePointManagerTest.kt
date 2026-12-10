@@ -4,6 +4,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.SqliteFiles
+import com.aditya.houseledger.entries.writeTx
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.SeqIds
 import com.aditya.houseledger.testing.noonIst
@@ -40,7 +41,7 @@ class RestorePointManagerTest {
 
     private fun manager(
         clock: FixedClock = FixedClock(noonIst("2026-12-10")),
-        vacuum: (HouseLedgerDatabase, String) -> Unit = SqliteFiles::vacuumInto,
+        vacuum: suspend (HouseLedgerDatabase, String) -> Unit = SqliteFiles::vacuumInto,
     ) = RestorePointManager(db, DatabaseFactory(dbDir), pointsDir.path, clock, SeqIds("p"), fixtureZone, vacuum)
 
     private fun countRows(path: String, table: String): Int {
@@ -61,6 +62,32 @@ class RestorePointManagerTest {
         assertTrue(pointFile.exists())
         assertEquals(9, countRows(pointFile.path, "entries"))
         assertEquals(listOf(p), manager().list())
+    }
+
+    @Test
+    fun createInsideWriteTxIsRefused() = runBlocking {
+        seedLedger(db)
+        val m = manager()
+        val before = m.list()
+        val e = assertFailsWith<IllegalStateException> {
+            db.writeTx { m.create(PointKind.BEFORE_ACTION, "x") }
+        }
+        assertEquals("restore point inside a transaction", e.message)
+        assertEquals(before, m.list())
+    }
+
+    @Test
+    fun vacuumIsSuspendAndWorksFromCoroutine() = runBlocking {
+        seedLedger(db)
+        var called = false
+        val m = manager { d, target ->
+            called = true
+            kotlinx.coroutines.yield()
+            SqliteFiles.vacuumInto(d, target)
+        }
+        val p = m.create(PointKind.SCHEDULED, "daily")
+        assertTrue(called)
+        assertTrue(p.healthy)
     }
 
     @Test

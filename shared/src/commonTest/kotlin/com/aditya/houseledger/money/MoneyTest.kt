@@ -24,6 +24,11 @@ class MoneyTest {
         assertNull(parseRupeesToPaise(""))
     }
 
+    @Test fun tiesRoundUp() {
+        assertEquals(13L, legacyRupeesToPaise(0.125))
+        assertEquals(30L, legacyRupeesToPaise(0.1 + 0.2))
+    }
+
     @Test fun legacyDoublesBecomeExactPaise() { // Review Focus 1
         assertEquals(30L, legacyRupeesToPaise(0.1 + 0.2))
         assertEquals(1_999L, legacyRupeesToPaise(19.99))

@@ -3,7 +3,6 @@ package com.aditya.houseledger.data
 import androidx.room.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.aditya.houseledger.core.Clock
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -17,11 +16,9 @@ object SqliteFiles {
      * `VACUUM INTO` a fresh file. Runs on the writer connection outside any transaction (VACUUM forbids one) and
      * reads through the WAL, so recent writes that were never checkpointed are in the copy.
      */
-    fun vacuumInto(db: HouseLedgerDatabase, targetPath: String) {
-        runBlocking {
-            db.useWriterConnection { c ->
-                c.usePrepared("VACUUM INTO ${quote(targetPath)}") { it.step() }
-            }
+    suspend fun vacuumInto(db: HouseLedgerDatabase, targetPath: String) {
+        db.useWriterConnection { c ->
+            c.usePrepared("VACUUM INTO ${quote(targetPath)}") { it.step() }
         }
     }
 

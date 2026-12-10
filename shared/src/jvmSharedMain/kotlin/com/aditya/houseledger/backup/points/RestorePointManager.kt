@@ -8,6 +8,7 @@ import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.data.configured
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.SqliteFiles
+import com.aditya.houseledger.entries.InWriteTx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,6 +19,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
@@ -32,7 +34,7 @@ class RestorePointManager(
     private val clock: Clock,
     private val ids: IdGenerator,
     private val zone: TimeZone,
-    private val vacuum: (HouseLedgerDatabase, String) -> Unit = SqliteFiles::vacuumInto,
+    private val vacuum: suspend (HouseLedgerDatabase, String) -> Unit = SqliteFiles::vacuumInto,
 ) : RestorePoints {
     private val lock = lockFor(dir)
     private val json = Json { prettyPrint = true }
@@ -40,11 +42,16 @@ class RestorePointManager(
     private val folder get() = File(dir)
     private val indexFile get() = File(folder, "points.json")
 
-    override suspend fun create(kind: PointKind, label: String): RestorePoint = lock.withLock {
-        withContext(Dispatchers.IO) { createLocked(kind, label) }
+    override suspend fun create(kind: PointKind, label: String): RestorePoint {
+        // VACUUM cannot run inside a transaction, and the writer connection is held by it: fail fast, not deadlock.
+        check(coroutineContext[InWriteTx] == null) { "restore point inside a transaction" }
+        return lock.withLock { createUnderLock(kind, label) }
     }
 
-    private fun createLocked(kind: PointKind, label: String): RestorePoint {
+    private suspend fun createUnderLock(kind: PointKind, label: String): RestorePoint =
+        withContext(Dispatchers.IO) { createLocked(kind, label) }
+
+    private suspend fun createLocked(kind: PointKind, label: String): RestorePoint {
         run {
             folder.mkdirs()
             val existing = readIndex()

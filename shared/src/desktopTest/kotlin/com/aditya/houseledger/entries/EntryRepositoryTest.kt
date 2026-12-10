@@ -34,7 +34,7 @@ class EntryRepositoryTest {
     private fun fixture(zone: TimeZone): Fixture {
         val clock = FixedClock(t0)
         val db = testDb()
-        return Fixture(clock, db, EntryRepository(db, clock, Seq(), user, "h1", zone))
+        return Fixture(clock, db, EntryRepository(db, clock, Seq(), user, { "h1" }, zone))
     }
 
     private fun expense(note: String = "", tags: List<String> = emptyList(), amount: Long = 12_500L) = EntryDraft(
@@ -243,5 +243,67 @@ class EntryRepositoryTest {
         assertEquals("h1", e.householdId)
         assertEquals("stale edit", e.note)
         assertTrue(f.repo.historyOf(id).any { it.reason == HistoryReason.EDIT })
+    }
+
+    @Test
+    fun addWithExistingIdKeepsIdentity() = runBlocking {
+        val f = fixture(ist)
+        val id = f.repo.add(expense(note = "orig"))
+        val stored = f.db.entryDao().getById(id)!!
+        f.db.entryDao().upsert(stored.copy(sync = stored.sync.copy(serverUpdatedAt = 5L)))
+        f.clock.now += minute
+        f.repo.add(expense(note = "again").copy(id = id))
+        val e = f.db.entryDao().getById(id)!!
+        assertEquals(stored.createdAt, e.createdAt)
+        assertEquals(stored.createdBy, e.createdBy)
+        assertEquals(5L, e.sync.serverUpdatedAt)
+        assertEquals("again", e.note)
+        val rows = f.repo.historyOf(id)
+        assertEquals(1, rows.size)
+        assertEquals(HistoryReason.EDIT, rows[0].reason)
+    }
+
+    @Test
+    fun softDeleteTwiceIsNoOp() = runBlocking {
+        val f = fixture(ist)
+        val id = f.repo.add(expense())
+        f.clock.now += minute
+        f.repo.softDelete(id)
+        val after = f.db.entryDao().getById(id)!!
+        f.db.entryDao().upsert(after.copy(sync = after.sync.copy(dirty = false)))
+        f.clock.now += minute
+        f.repo.softDelete(id)
+        val e = f.db.entryDao().getById(id)!!
+        assertEquals(after.sync.editedAt, e.sync.editedAt)
+        assertEquals(after.sync.deletedAt, e.sync.deletedAt)
+        assertEquals(false, e.sync.dirty)
+        assertEquals(1, f.repo.historyOf(id).size)
+    }
+
+    @Test
+    fun undoLiveIsNoOp() = runBlocking {
+        val f = fixture(ist)
+        val id = f.repo.add(expense())
+        val before = f.db.entryDao().getById(id)!!
+        f.db.entryDao().upsert(before.copy(sync = before.sync.copy(dirty = false)))
+        f.clock.now += minute
+        f.repo.undoDelete(id)
+        val e = f.db.entryDao().getById(id)!!
+        assertEquals(before.sync.editedAt, e.sync.editedAt)
+        assertEquals(false, e.sync.dirty)
+        assertTrue(f.repo.historyOf(id).isEmpty())
+    }
+
+    @Test
+    fun householdIdReadOnWrite() = runBlocking {
+        val clock = FixedClock(t0)
+        val db = testDb()
+        val ids = Seq()
+        val repo = EntryRepository(db, clock, ids, user, { db.householdDao().firstId() ?: error("no household yet") }, ist)
+        val hid = com.aditya.houseledger.household.HouseholdBootstrap(db, clock, ids).ensure(user)
+        val wallet = db.walletDao().observeAll().first().first()
+        val cat = db.categoryDao().observeAll().first().first()
+        val id = repo.add(expense().copy(walletId = wallet.id, categoryId = cat.id))
+        assertEquals(hid, db.entryDao().getById(id)!!.householdId)
     }
 }

@@ -47,7 +47,7 @@ class RestoreEngineTest {
     private lateinit var points: RestorePoints
 
     private fun repo(db: HouseLedgerDatabase = this.db, clock: Clock = this.clock) =
-        EntryRepository(db, clock, SeqIds("t"), fixtureUser, ids.householdId, fixtureZone)
+        EntryRepository(db, clock, SeqIds("t"), fixtureUser, { ids.householdId }, fixtureZone)
 
     private fun engine(
         db: HouseLedgerDatabase = this.db,

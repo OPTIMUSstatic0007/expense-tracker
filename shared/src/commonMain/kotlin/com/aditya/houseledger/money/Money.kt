@@ -1,6 +1,6 @@
 package com.aditya.houseledger.money
 
-import kotlin.math.round
+import kotlin.math.roundToLong
 
 private const val MINUS = "\u2212"
 private val RUPEES_INPUT = Regex("""\d+(\.\d{1,2})?""")
@@ -39,5 +39,8 @@ fun parseRupeesToPaise(text: String): Long? {
     return rupees * 100 + fraction.toLong()
 }
 
-/** Converts a legacy Double rupee amount to exact paise, absorbing floating-point noise. */
-fun legacyRupeesToPaise(amount: Double): Long = round(amount * 100).toLong()
+/**
+ * Converts a legacy Double rupee amount to exact paise, absorbing floating-point noise. Ties round up
+ * (0.125 rupees is 13 paise); legacy amounts are positive, so "up" and "away from zero" agree.
+ */
+fun legacyRupeesToPaise(amount: Double): Long = (amount * 100).roundToLong()

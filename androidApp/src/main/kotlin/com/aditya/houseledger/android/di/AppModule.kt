@@ -15,7 +15,6 @@ import com.aditya.houseledger.data.preMigrationSnapshotIfNeeded
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
@@ -51,11 +50,10 @@ val appModule = module {
     single<LedgerRepository> { LedgerRepository(get()) }
     single { HouseholdBootstrap(get(), get(), get()) }
 
-    // The household id is looked up when the repository is resolved (it may not exist yet on a fresh install,
-    // which is fine for pruneHistory). Not a singleton, so a household created later is picked up.
+    // The household id is read when a write needs it (it may not exist yet on a fresh install).
     factory<EntryRepository> {
-        val householdId = runBlocking { get<HouseLedgerDatabase>().householdDao().firstId() }.orEmpty()
-        EntryRepository(get(), get(), get(), get(), householdId)
+        val db = get<HouseLedgerDatabase>()
+        EntryRepository(db, get(), get(), get(), { db.householdDao().firstId() ?: error("no household yet") })
     }
 
     single {

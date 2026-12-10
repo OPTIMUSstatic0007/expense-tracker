@@ -33,7 +33,7 @@ class CsvImportExportTest {
     private fun importer(): CsvImporter {
         val seq = SeqIds("imp")
         return CsvImporter(
-            db, EntryRepository(db, clock, seq, fixtureUser, ids.householdId, fixtureZone),
+            db, EntryRepository(db, clock, seq, fixtureUser, { ids.householdId }, fixtureZone),
             HouseholdBootstrap(db, clock, seq), points, ids.householdId, fixtureZone, clock, seq, fixtureUser,
         )
     }
@@ -84,7 +84,7 @@ class CsvImportExportTest {
     @Test
     fun newFormatRoundTripsHardTextIntoAnotherLedger(): Unit = runBlocking {
         ids = seedLedger(db, clock)
-        val repo = EntryRepository(db, clock, SeqIds("h"), fixtureUser, ids.householdId, fixtureZone)
+        val repo = EntryRepository(db, clock, SeqIds("h"), fixtureUser, { ids.householdId }, fixtureZone)
         val hard = repo.add(
             EntryDraft(
                 kind = EntryKind.EXPENSE, amountPaise = 1999, walletId = ids.cash, categoryId = ids.groceries,
@@ -99,7 +99,7 @@ class CsvImportExportTest {
             val seq = SeqIds("o")
             val household = HouseholdBootstrap(other, clock, seq).ensure(fixtureUser)
             val imp = CsvImporter(
-                other, EntryRepository(other, clock, seq, fixtureUser, household, fixtureZone),
+                other, EntryRepository(other, clock, seq, fixtureUser, { household }, fixtureZone),
                 HouseholdBootstrap(other, clock, seq), points, household, fixtureZone, clock, seq, fixtureUser,
             )
             val report = imp.import(csv)
@@ -222,7 +222,7 @@ class CsvImportExportTest {
     @Test
     fun exportEscapesFormulaTextAndRoundTripsIt(): Unit = runBlocking {
         ids = seedLedger(db, clock)
-        val repo = EntryRepository(db, clock, SeqIds("f"), fixtureUser, ids.householdId, fixtureZone)
+        val repo = EntryRepository(db, clock, SeqIds("f"), fixtureUser, { ids.householdId }, fixtureZone)
         val evil = repo.add(
             EntryDraft(
                 kind = EntryKind.EXPENSE, amountPaise = 5_00, walletId = ids.cash, categoryId = ids.groceries,
@@ -254,7 +254,7 @@ class CsvImportExportTest {
             val seq = SeqIds("o")
             val household = HouseholdBootstrap(other, clock, seq).ensure(fixtureUser)
             val imp = CsvImporter(
-                other, EntryRepository(other, clock, seq, fixtureUser, household, fixtureZone),
+                other, EntryRepository(other, clock, seq, fixtureUser, { household }, fixtureZone),
                 HouseholdBootstrap(other, clock, seq), points, household, fixtureZone, clock, seq, fixtureUser,
             )
             assertEquals(10, imp.import(csv).imported)

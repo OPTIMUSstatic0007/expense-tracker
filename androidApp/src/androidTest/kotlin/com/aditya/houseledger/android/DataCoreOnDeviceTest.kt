@@ -69,7 +69,7 @@ class DataCoreOnDeviceTest {
 
     private suspend fun repoWithOneExpense(): EntryRepository {
         val householdId = HouseholdBootstrap(db, SystemClock, UuidGenerator).ensure(user)
-        val repo = EntryRepository(db, SystemClock, UuidGenerator, user, householdId)
+        val repo = EntryRepository(db, SystemClock, UuidGenerator, user, { householdId })
         val wallet = db.walletDao().getAll().first()
         val category = db.categoryDao().getAll().first()
         repo.add(

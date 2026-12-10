@@ -14,6 +14,9 @@ import com.aditya.houseledger.data.entities.EntryHistoryEntity
 import com.aditya.houseledger.data.entities.EntryTagEntity
 import com.aditya.houseledger.money.toOccurredDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,7 +34,7 @@ class EntryRepository(
     private val clock: Clock,
     private val ids: IdGenerator,
     private val user: CurrentUser,
-    private val householdId: String,
+    private val householdId: suspend () -> String,
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
 ) {
     private val entries get() = db.entryDao()
@@ -42,8 +45,9 @@ class EntryRepository(
         validate(draft.kind, draft.amountPaise, draft.walletId, draft.toWalletId, draft.categoryId)
         val now = clock.nowMs()
         val id = draft.id ?: ids.newId()
+        val household = householdId()
         val entity = EntryEntity(
-            id = id, householdId = householdId, kind = draft.kind, amountPaise = draft.amountPaise,
+            id = id, householdId = household, kind = draft.kind, amountPaise = draft.amountPaise,
             walletId = draft.walletId, toWalletId = draft.toWalletId, categoryId = draft.categoryId,
             payee = draft.payee, note = draft.note, occurredAt = draft.occurredAt,
             occurredDate = toOccurredDate(draft.occurredAt, zone), createdBy = user.uid, createdAt = now,
@@ -52,8 +56,15 @@ class EntryRepository(
         )
         db.writeTx {
             // A caller-supplied id may already exist: never overwrite silently.
-            entries.getById(id)?.let { record(it, HistoryReason.EDIT, now) }
-            entries.upsert(entity)
+            val existing = entries.getById(id)
+            if (existing != null) record(existing, HistoryReason.EDIT, now)
+            entries.upsert(
+                if (existing == null) entity else entity.copy(
+                    createdAt = existing.createdAt,
+                    createdBy = existing.createdBy,
+                    sync = entity.sync.copy(serverUpdatedAt = existing.sync.serverUpdatedAt),
+                ),
+            )
             replaceTags(id, draft.tagIds)
         }
         return id
@@ -138,6 +149,7 @@ class EntryRepository(
         val now = clock.nowMs()
         db.writeTx {
             val previous = entries.getById(id) ?: throw InvalidEntry("Entry $id does not exist")
+            if ((previous.sync.deletedAt != null) == deleted) return@writeTx // already in the requested state
             record(previous, if (deleted) HistoryReason.DELETE else HistoryReason.UNDELETE, now)
             entries.upsert(
                 previous.copy(
@@ -181,4 +193,9 @@ class EntryRepository(
 
 /** The single write-transaction wrapper: DAO calls made inside [block] run in one immediate transaction. */
 internal suspend fun <T> HouseLedgerDatabase.writeTx(block: suspend () -> T): T =
-    useWriterConnection { it.immediateTransaction { block() } }
+    useWriterConnection { it.immediateTransaction { withContext(InWriteTx()) { block() } } }
+
+/** Coroutine-context marker present while running inside [writeTx]; lets VACUUM-style work refuse to start there. */
+internal class InWriteTx : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<InWriteTx>
+}

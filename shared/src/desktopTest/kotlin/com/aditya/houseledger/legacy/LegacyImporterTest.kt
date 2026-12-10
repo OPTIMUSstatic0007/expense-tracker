@@ -35,7 +35,7 @@ class LegacyImporterTest {
     private suspend fun importer(): LegacyImporter {
         ids = seedLedger(db, clock)
         val seq = SeqIds("leg")
-        repo = EntryRepository(db, clock, seq, fixtureUser, ids.householdId, fixtureZone)
+        repo = EntryRepository(db, clock, seq, fixtureUser, { ids.householdId }, fixtureZone)
         return LegacyImporter(
             db, repo, HouseholdBootstrap(db, clock, seq), points, ids.householdId, "owner1", fixtureZone, clock, seq, fixtureUser,
         )
