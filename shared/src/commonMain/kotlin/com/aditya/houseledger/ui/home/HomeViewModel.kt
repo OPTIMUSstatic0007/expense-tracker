@@ -1,5 +1,7 @@
 package com.aditya.houseledger.ui.home
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.MemberEntity
 import com.aditya.houseledger.ledger.DayTotal
@@ -10,9 +12,7 @@ import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.BackupLog
 import com.aditya.houseledger.sync.SyncStatus
 import com.aditya.houseledger.ui.backup.backupReminderDue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +38,8 @@ data class HomeUiState(
     val sections: List<DaySection> = emptyList(),
     val canLoadMore: Boolean = false,
     val showBackupReminder: Boolean = false,
+    /** Plain-language message when the last load failed; cleared by the next successful load. */
+    val error: String? = null,
 )
 
 const val HOME_PAGE_SIZE = 60
@@ -45,14 +47,15 @@ const val HOME_PAGE_SIZE = 60
 /**
  * Home's state holder. Every figure (balance, month, wallets, day totals) is a SQL result over the full table;
  * the list itself is keyset-paged on (occurredAt, id) so edits and inserts never shift or repeat rows.
- * Runs in [scope]; call [clear] when the screen goes away.
+ * Runs in [viewModelScope]; a failed load sets [HomeUiState.error] and never stops the change collector.
  */
 class HomeViewModel(
     private val session: AccountSession,
-    private val scope: CoroutineScope,
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
     private val pageSize: Int = HOME_PAGE_SIZE,
-) {
+    /** Test seam: runs at the start of every refresh. */
+    private val beforeRefresh: suspend () -> Unit = {},
+) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState(greetingName = firstName(session.user.displayName)))
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
@@ -61,35 +64,42 @@ class HomeViewModel(
     private var exhausted = false
 
     private val ledger get() = session.ledger
-    private val job: Job
-
     init {
-        job = scope.launch {
+        viewModelScope.launch {
             launch { session.syncStatus.collect { s -> _state.update { it.copy(syncStatus = s) } } }
             launch { session.db.memberDao().observeAll().collect { m -> _state.update { it.copy(members = m) } } }
-            ledger.observeChanges().collect { refresh() }
+            ledger.observeChanges().collect { guarded { refresh() } }
         }
     }
 
     fun loadMore() {
-        scope.launch {
-            lock.withLock {
-                val last = loaded.lastOrNull() ?: return@withLock
-                if (exhausted) return@withLock
-                val page = ledger.entriesPage(last.occurredAt, last.id, pageSize)
-                exhausted = page.size < pageSize
-                loaded = loaded + page
-                publish()
+        viewModelScope.launch {
+            guarded {
+                lock.withLock {
+                    val last = loaded.lastOrNull() ?: return@withLock
+                    if (exhausted) return@withLock
+                    val page = ledger.entriesPage(last.occurredAt, last.id, pageSize)
+                    exhausted = page.size < pageSize
+                    loaded = loaded + page
+                    publish()
+                }
             }
         }
     }
 
-    fun clear() {
-        job.cancel()
+    private suspend fun guarded(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(loading = false, error = "Couldn't load your entries. Pull to retry.") }
+        }
     }
 
     /** Reloads from the top, keeping at least as many rows as are already on screen. */
     private suspend fun refresh() = lock.withLock {
+        beforeRefresh()
         val want = maxOf(pageSize, loaded.size)
         loaded = ledger.entriesPage(Long.MAX_VALUE, MAX_ID, want)
         exhausted = loaded.size < want
@@ -114,6 +124,7 @@ class HomeViewModel(
                 sections = groupByDay(loaded, totals, today),
                 canLoadMore = !exhausted,
                 showBackupReminder = reminder,
+                error = null,
             )
         }
     }

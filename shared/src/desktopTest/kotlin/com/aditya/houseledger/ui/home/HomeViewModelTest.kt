@@ -10,14 +10,14 @@ import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,14 +31,15 @@ class HomeViewModelTest {
 
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val cloud = FakeCloudStore { clock.now }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
 
-    @After fun stop() = scope.cancel()
+    @After fun resetMain() = Dispatchers.resetMain()
 
     private suspend fun session(): AccountSession =
         testSessionManager(tmp.root, clock, cloud).signIn(SignedInUser("A", "Asha Rao", "a@example.com"))
 
-    private fun vm(s: AccountSession) = HomeViewModel(s, scope, fixtureZone)
+    private fun vm(s: AccountSession, beforeRefresh: suspend () -> Unit = {}) =
+        HomeViewModel(s, fixtureZone, beforeRefresh = beforeRefresh)
 
     private suspend fun HomeViewModel.loaded(): HomeUiState = withTimeout(20_000) { state.first { !it.loading } }
 
@@ -127,5 +128,21 @@ class HomeViewModelTest {
         val card = s.db.walletDao().getAll().single { it.id == ids.card }
         s.db.walletDao().upsert(card.copy(archived = true))
         assertTrue(s.ledger.walletBalances().none { it.walletId == ids.card })
+    }
+
+    @Test fun failedRefreshKeepsCollectorAliveAndLaterChangeRefreshes() = runBlocking {
+        val s = session()
+        s.bootstrap.ensure(s.user)
+        s.addExpense(noonIst("2026-12-09"))
+        var failNext = false
+        val vm = vm(s) { if (failNext) { failNext = false; error("disk gone") } }
+        assertEquals(1, vm.loaded().sections.sumOf { it.entries.size })
+        failNext = true
+        s.addExpense(noonIst("2026-12-09") + 1000)
+        val failed = withTimeout(20_000) { vm.state.first { it.error != null } }
+        assertEquals(1, failed.sections.sumOf { it.entries.size })
+        s.addExpense(noonIst("2026-12-09") + 2000)
+        val ok = withTimeout(20_000) { vm.state.first { it.error == null && it.sections.sumOf { x -> x.entries.size } == 3 } }
+        assertEquals(null, ok.error)
     }
 }

@@ -37,6 +37,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.json.new)
             implementation(libs.kotlinx.datetime)
             implementation(libs.koin.core)
+            implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.9.6")
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
