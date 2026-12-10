@@ -18,6 +18,7 @@ import com.aditya.houseledger.testing.noonIst
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +51,7 @@ class SessionStartTest {
     private var cloud: CloudStore = fake
 
     @AfterTest fun tearDown() {
-        job.cancel()
+        runBlocking { job.cancelAndJoin() } // a restore point must not be mid-VACUUM when the database closes
         runBlocking { sessions.signOut() }
         dir.deleteRecursively()
     }

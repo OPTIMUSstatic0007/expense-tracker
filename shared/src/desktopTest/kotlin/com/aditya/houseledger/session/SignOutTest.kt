@@ -118,4 +118,38 @@ class SignOutTest {
         assertTrue(back.db.entryDao().getDirty().isEmpty())
         m.signOut()
     }
+
+    @Test
+    fun signOutWaitsForAnInFlightRestorePointBeforeClosingTheDatabase() = runBlocking {
+        val real = testSessionManager(tmp.root, clock, cloud)
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val m = SessionManager { u ->
+            val s = real.signIn(u)
+            AccountSession(
+                s.user, s.db, s.entries, s.ledger,
+                object : com.aditya.houseledger.backup.points.RestorePoints by s.points {
+                    override suspend fun createDailyIfMissing(): com.aditya.houseledger.backup.points.RestorePoint? {
+                        entered.complete(Unit)
+                        gate.await() // stands in for VACUUM INTO still running
+                        return null
+                    }
+                },
+                s.bootstrap, s.clock, s.ids, cloud,
+            )
+        }
+        val session = m.signIn(a)
+        val point = async(kotlinx.coroutines.Dispatchers.Default) { session.points.createDailyIfMissing() }
+        entered.await()
+        val signOut = async(kotlinx.coroutines.Dispatchers.Default) { m.signOut() }
+        delay(300)
+        assertFalse("sign-out must wait for the restore point", signOut.isCompleted)
+        assertTrue("the database must still be open", runCatching { session.db.entryDao().getAll() }.isSuccess)
+
+        gate.complete(Unit)
+        point.await()
+        withTimeout(10_000) { signOut.await() }
+        assertTrue("the database must be closed afterwards", runCatching { session.db.entryDao().getAll() }.isFailure)
+        real.signOut()
+    }
 }

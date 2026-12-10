@@ -13,7 +13,16 @@ import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.SyncEngine
 import com.aditya.houseledger.sync.SyncStatus
 import com.aditya.houseledger.sync.observeSyncStatus
+import com.aditya.houseledger.backup.points.PointKind
+import com.aditya.houseledger.backup.points.RestorePoint
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Everything bound to one signed-in account. Closing it closes the database and deletes nothing. */
 class AccountSession(
@@ -21,7 +30,7 @@ class AccountSession(
     val db: HouseLedgerDatabase,
     val entries: EntryRepository,
     val ledger: LedgerRepository,
-    val points: RestorePoints,
+    points: RestorePoints,
     val bootstrap: HouseholdBootstrap,
     val clock: Clock,
     val ids: IdGenerator,
@@ -35,13 +44,41 @@ class AccountSession(
     }
     val syncStatus: Flow<SyncStatus> = observeSyncStatus(db)
 
-    /** Waits (bounded) for an in-flight sync run, then closes the database while holding the engine lock. */
+    private val pointsInFlight = MutableStateFlow(0)
+
+    /** The restore points of this account. Calls are counted so closing the database can wait for a running one. */
+    val points: RestorePoints = object : RestorePoints {
+        private suspend fun <T> tracked(block: suspend () -> T): T {
+            pointsInFlight.update { it + 1 }
+            try {
+                return block()
+            } finally {
+                pointsInFlight.update { it - 1 }
+            }
+        }
+
+        override suspend fun create(kind: PointKind, label: String): RestorePoint = tracked { points.create(kind, label) }
+        override suspend fun list(): List<RestorePoint> = points.list()
+        override suspend fun createDailyIfMissing(): RestorePoint? = tracked { points.createDailyIfMissing() }
+        override suspend fun prune(): List<RestorePoint> = tracked { points.prune() }
+    }
+
+    /** Waits (bounded) until no restore point is being written: closing the database under VACUUM INTO crashes natively. */
+    private suspend fun awaitPointsIdle() {
+        withContext(NonCancellable) {
+            withTimeoutOrNull(closeWaitMs) { pointsInFlight.first { it == 0 } }
+        }
+    }
+
+    /** Waits (bounded) for an in-flight restore point and sync run, then closes the database while holding the engine lock. */
     suspend fun shutdown() {
+        awaitPointsIdle()
         engine.runWhenIdle(closeWaitMs) { db.close() }
     }
 
-    /** Closes immediately; prefer [shutdown], which lets a running sync finish first. */
+    /** Closes after a bounded wait for an in-flight restore point; prefer [shutdown], which also lets a sync finish. */
     override fun close() {
+        runBlocking { awaitPointsIdle() }
         db.close()
     }
 }
