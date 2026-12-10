@@ -1,0 +1,87 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Legacy (old app, side by side with the new one) ----
+    // The old app only touches users/{uid} (doc), users/{uid}/transactions/{id} and
+    // users/{uid}/metadata/{profile|settings|sync}. Its previous console rule was Firebase's expired
+    // test-mode "allow everything until a date" (see firebase/legacy-rules-console-2026-12.txt), so there
+    // was never a real legacy rule to preserve. Access is owner-only; the open rule is deliberately dropped.
+    // The new app also keeps its profile in users/{uid}, and only reads users/{uid}/transactions.
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function householdPath(hid) {
+      return /databases/$(database)/documents/households/$(hid);
+    }
+
+    function isMemberOf(hid) {
+      return signedIn()
+        && exists(householdPath(hid))
+        && request.auth.uid in get(householdPath(hid)).data.members.keys();
+    }
+
+    // ---- Households ----
+    // members is a map keyed by uid: { name, colour, role: "OWNER"|"MEMBER", joinedAt }.
+    match /households/{hid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members.keys();
+
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.members.keys().hasAll([request.auth.uid])
+        && request.resource.data.members[request.auth.uid].role == 'OWNER';
+
+      allow update: if signedIn()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && (
+          // a member edits anything but members; the owner may also change members
+          (request.auth.uid in resource.data.members.keys()
+            && (request.resource.data.members == resource.data.members
+                || request.auth.uid == resource.data.ownerUid))
+          // join: the only members change adds yourself as MEMBER, backed by a live invite for this household
+          || (!(request.auth.uid in resource.data.members.keys())
+            && request.resource.data.members.diff(resource.data.members).affectedKeys()
+                == [request.auth.uid].toSet()
+            && request.resource.data.members[request.auth.uid].role == 'MEMBER'
+            && request.resource.data.joinCode is string
+            && exists(/databases/$(database)/documents/invites/$(request.resource.data.joinCode))
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.joinCode)).data.hid == hid
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.joinCode)).data.expiresAt
+                > request.time)
+        );
+
+      // no household delete from clients
+
+      // ---- Synced collections: entries, wallets, categories, tags, budgets, recurring ----
+      match /{collection}/{id} {
+        allow read: if isMemberOf(hid);
+        allow create, update: if isMemberOf(hid)
+          && collection in ['entries', 'wallets', 'categories', 'tags', 'budgets', 'recurring']
+          && request.resource.data.editedBy in get(householdPath(hid)).data.members.keys()
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.schema is int;
+        // no deletes: soft delete via deletedAt only
+      }
+    }
+
+    // ---- Invites ----
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && isMemberOf(request.resource.data.hid)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.expiresAt <= request.time + duration.value(48, 'h');
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+    }
+  }
+}
