@@ -12,6 +12,13 @@ import com.aditya.houseledger.data.SyncMeta
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.entries.writeTx
 
+/**
+ * MERGE keeps local state unless the backup copy is newer: a row is overwritten when the backup's editedAt is greater
+ * than the local row's. A local tombstone counts as a row whose editedAt is the delete time, so a backup copy made
+ * before a deliberate delete leaves it deleted, and a newer one revives it.
+ * REPLACE is a full rollback to the backup: it does the same, but every row alive in the backup whose local row is a
+ * tombstone is revived regardless of editedAt, and live local rows absent from the backup are soft-deleted.
+ */
 enum class RestoreMode { MERGE, REPLACE }
 
 data class RestorePreview(
@@ -21,7 +28,7 @@ data class RestorePreview(
     val lastDate: String?,
     val totalBalancePaise: Long,
     val householdId: String,
-    /** Alive backup entries whose local row is soft-deleted: a merge/replace brings these back. */
+    /** Entries the chosen mode would bring back from a local tombstone (see [RestoreMode]). */
     val entriesToRevive: Int,
 )
 
@@ -50,7 +57,7 @@ class RestoreEngine(
     private val clock: Clock,
     private val user: CurrentUser,
 ) {
-    suspend fun preview(snapshot: BackupSnapshot): RestorePreview {
+    suspend fun preview(snapshot: BackupSnapshot, mode: RestoreMode): RestorePreview {
         val alive = snapshot.entries.filter { it.sync.deletedAt == null }
         // Same rule as LedgerDao.totalBalance: all wallets' opening balances, plus live entries; transfers net to zero.
         val balance = snapshot.wallets.sumOf { it.openingBalancePaise } + alive.sumOf {
@@ -60,7 +67,7 @@ class RestoreEngine(
                 EntryKind.TRANSFER -> 0L
             }
         }
-        val localDeleted = db.entryDao().getAll().filter { it.sync.deletedAt != null }.mapTo(HashSet()) { it.id }
+        val localDeleted = db.entryDao().getAll().filter { it.sync.deletedAt != null }.associateBy { it.id }
         return RestorePreview(
             entryCount = alive.size,
             deletedCount = snapshot.entries.size - alive.size,
@@ -68,7 +75,7 @@ class RestoreEngine(
             lastDate = alive.maxOfOrNull { it.occurredDate },
             totalBalancePaise = balance,
             householdId = snapshot.manifest.householdId,
-            entriesToRevive = alive.count { it.id in localDeleted },
+            entriesToRevive = alive.count { b -> localDeleted[b.id]?.let { revives(b.sync, it.sync, mode) } == true },
         )
     }
 
@@ -108,6 +115,11 @@ class RestoreEngine(
         return applyEntries(snapshot, mode, now)
     }
 
+    /** Backup row alive, local row a tombstone, and (REPLACE, or the backup copy is newer than the delete). */
+    private fun revives(backup: SyncMeta, local: SyncMeta, mode: RestoreMode) =
+        backup.deletedAt == null && local.deletedAt != null &&
+            (mode == RestoreMode.REPLACE || backup.editedAt > local.editedAt)
+
     private suspend fun applyEntries(snapshot: BackupSnapshot, mode: RestoreMode, now: Long): RestoreResult {
         val local = db.entryDao().getAll().associateBy { it.id }
         val tagsByEntry = snapshot.entryTags.groupBy({ it.entryId }, { it.tagId })
@@ -118,17 +130,18 @@ class RestoreEngine(
         var softDeleted = 0
         for (backup in snapshot.entries) {
             val mine = local[backup.id]
-            val insert = mine == null || (mine.sync.deletedAt != null && backup.sync.deletedAt == null)
-            val overwrite = !insert && mine!!.sync.deletedAt == null && backup.sync.editedAt > mine.sync.editedAt
-            if (!insert && !overwrite) {
+            val insert = mine == null
+            val revive = mine != null && revives(backup.sync, mine.sync, mode)
+            val overwrite = mine != null && mine.sync.deletedAt == null && backup.sync.editedAt > mine.sync.editedAt
+            if (!insert && !revive && !overwrite) {
                 unchanged++
                 continue
             }
             entries.upsertAsLocalEdit(backup, HistoryReason.RESTORE, tagIds = tagsByEntry[backup.id].orEmpty())
             when {
-                !insert -> replaced++
-                mine == null -> added++
-                else -> revived++
+                insert -> added++
+                revive -> revived++
+                else -> replaced++
             }
         }
         if (mode == RestoreMode.REPLACE) {
@@ -158,9 +171,10 @@ class RestoreEngine(
         val mineById = local.associateBy(id)
         for (row in backup) {
             val mine = mineById[id(row)]
-            val insert = mine == null || (sync(mine).deletedAt != null && sync(row).deletedAt == null)
-            val overwrite = !insert && sync(mine!!).deletedAt == null && sync(row).editedAt > sync(mine).editedAt
-            if (!insert && !overwrite) continue
+            val insert = mine == null
+            val revive = mine != null && revives(sync(row), sync(mine), mode)
+            val overwrite = mine != null && sync(mine).deletedAt == null && sync(row).editedAt > sync(mine).editedAt
+            if (!insert && !revive && !overwrite) continue
             val stamped = sync(row).copy(
                 editedAt = now, editedBy = user.uid, dirty = true,
                 serverUpdatedAt = mine?.let { sync(it).serverUpdatedAt } ?: sync(row).serverUpdatedAt,

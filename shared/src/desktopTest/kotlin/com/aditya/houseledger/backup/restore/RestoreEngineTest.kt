@@ -85,20 +85,35 @@ class RestoreEngineTest {
         val s = scenario()
         val result = engine().apply(s.snapshot, RestoreMode.MERGE)
 
-        val a = db.entryDao().getById(ids.dmartExpense)!!
-        assertNull(a.sync.deletedAt)
-        assertTrue(a.sync.dirty)
-        assertEquals(clock.now, a.sync.editedAt)
+        // A was deleted locally after the snapshot: the delete stands under MERGE.
+        assertNotNull(db.entryDao().getById(ids.dmartExpense)!!.sync.deletedAt)
         assertEquals("local edit", db.entryDao().getById(ids.milkExpense)!!.note)
         assertEquals("from backup", db.entryDao().getById(ids.electricityExpense)!!.note)
         assertNull(db.entryDao().getById(s.c)!!.sync.deletedAt)
         assertEquals(0, result.added)
-        assertEquals(1, result.revived)
+        assertEquals(0, result.revived)
         assertEquals(1, result.replaced)
         assertEquals(0, result.softDeleted)
-        assertEquals(7, result.unchanged)
-        // History kept for the overwritten and revived rows.
+        assertEquals(8, result.unchanged)
         assertTrue(repo().historyOf(ids.electricityExpense).any { it.reason == HistoryReason.RESTORE })
+        assertTrue(repo().historyOf(ids.dmartExpense).none { it.reason == HistoryReason.RESTORE })
+    }
+
+    @Test
+    fun mergeRevivesWhenBackupCopyIsNewerThanTheDelete() = runBlocking {
+        val s = scenario()
+        val a = s.snapshot.entries.single { it.id == ids.dmartExpense }
+        val newer = s.snapshot.copy(entries = s.snapshot.entries.map {
+            if (it.id == a.id) a.copy(sync = a.sync.copy(editedAt = clock.now + hour)) else it
+        })
+        val result = engine().apply(newer, RestoreMode.MERGE)
+        val revivedA = db.entryDao().getById(ids.dmartExpense)!!
+        assertNull(revivedA.sync.deletedAt)
+        assertTrue(revivedA.sync.dirty)
+        assertEquals(clock.now, revivedA.sync.editedAt)
+        assertEquals(0, result.added)
+        assertEquals(1, result.revived)
+        assertEquals(1, result.replaced)
         assertTrue(repo().historyOf(ids.dmartExpense).any { it.reason == HistoryReason.RESTORE })
     }
 
@@ -110,6 +125,12 @@ class RestoreEngineTest {
         val c = db.entryDao().getById(s.c)!!
         assertEquals(clock.now, c.sync.deletedAt)
         assertTrue(c.sync.dirty)
+        // Full rollback: A comes back even though the backup copy is older than the local delete.
+        val a = db.entryDao().getById(ids.dmartExpense)!!
+        assertNull(a.sync.deletedAt)
+        assertTrue(a.sync.dirty)
+        assertEquals(clock.now, a.sync.editedAt)
+        assertTrue(repo().historyOf(ids.dmartExpense).any { it.reason == HistoryReason.RESTORE })
         assertEquals(1, result.softDeleted)
         assertEquals(0, result.added)
         assertEquals(1, result.revived)
@@ -173,7 +194,7 @@ class RestoreEngineTest {
     @Test
     fun previewNumbers() = runBlocking {
         ids = seedLedger(db, clock)
-        val p = engine().preview(snapshot())
+        val p = engine().preview(snapshot(), RestoreMode.MERGE)
         assertEquals(8, p.entryCount)
         assertEquals(1, p.deletedCount)
         assertEquals("2023-11-15", p.firstDate)
@@ -184,21 +205,27 @@ class RestoreEngineTest {
     }
 
     @Test
-    fun previewCountsEntriesToRevive() = runBlocking {
+    fun previewCountsEntriesToRevivePerMode() = runBlocking {
         val s = scenario()
-        // Local DB has A (dmart) soft-deleted; the backup copy of A is alive.
-        assertEquals(1, engine().preview(s.snapshot).entriesToRevive)
-        val result = engine().apply(s.snapshot, RestoreMode.MERGE)
-        assertEquals(result.revived, 1)
-        assertEquals(0, engine().preview(s.snapshot).entriesToRevive)
+        // A: deleted locally after the snapshot, backup copy older than the delete.
+        assertEquals(0, engine().preview(s.snapshot, RestoreMode.MERGE).entriesToRevive)
+        assertEquals(1, engine().preview(s.snapshot, RestoreMode.REPLACE).entriesToRevive)
+        val a = s.snapshot.entries.single { it.id == ids.dmartExpense }
+        val newer = s.snapshot.copy(entries = s.snapshot.entries.map {
+            if (it.id == a.id) a.copy(sync = a.sync.copy(editedAt = clock.now + hour)) else it
+        })
+        assertEquals(1, engine().preview(newer, RestoreMode.MERGE).entriesToRevive)
+        assertEquals(1, engine().preview(newer, RestoreMode.REPLACE).entriesToRevive)
+        assertEquals(1, engine().apply(newer, RestoreMode.MERGE).revived)
+        assertEquals(0, engine().preview(newer, RestoreMode.MERGE).entriesToRevive)
     }
 
     @Test
     fun previewBalanceMatchesSqlBalance() = runBlocking {
         val s = scenario()
         val live = snapshot()
-        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(live).totalBalancePaise)
-        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(s.snapshot.copy(entries = live.entries)).totalBalancePaise)
+        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(live, RestoreMode.MERGE).totalBalancePaise)
+        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(s.snapshot.copy(entries = live.entries), RestoreMode.MERGE).totalBalancePaise)
     }
 
     @Test
@@ -287,6 +314,7 @@ class RestoreEngineTest {
         val full = snapshot()
         val localRows = listOf(
             t.make("tomb", "local", meta(100, deletedAt = 150)),
+            t.make("tombNewer", "local", meta(100, deletedAt = 150)),
             t.make("newer", "local", meta(100)),
             t.make("older", "local", meta(300)),
             t.make("gone", "local", meta(100)),
@@ -295,6 +323,7 @@ class RestoreEngineTest {
         val backupRows = listOf(
             t.make("missing", "backup", meta(50)),
             t.make("tomb", "backup", meta(60)),
+            t.make("tombNewer", "backup", meta(200)),
             t.make("newer", "backup", meta(200)),
             t.make("older", "backup", meta(200)),
         )
@@ -312,8 +341,17 @@ class RestoreEngineTest {
         }
         stamped("missing", "backup")
         assertNull(t.sync(after.getValue("missing")).deletedAt)
-        stamped("tomb", "backup")
-        assertNull(t.sync(after.getValue("tomb")).deletedAt, "tombstone revived")
+        // Backup copy newer than the delete: revived in both modes.
+        stamped("tombNewer", "backup")
+        assertNull(t.sync(after.getValue("tombNewer")).deletedAt, "${t.name}/tombNewer revived")
+        if (mode == RestoreMode.MERGE) {
+            // Backup copy older than the local delete: the delete stands.
+            assertEquals(t.make("tomb", "local", meta(100, deletedAt = 150)), after.getValue("tomb"), "${t.name}/tomb stays deleted in MERGE")
+        } else {
+            // REPLACE is a full rollback: revived regardless of editedAt.
+            stamped("tomb", "backup")
+            assertNull(t.sync(after.getValue("tomb")).deletedAt, "${t.name}/tomb revived in REPLACE")
+        }
         stamped("newer", "backup")
         assertEquals(77L, t.sync(after.getValue("newer")).serverUpdatedAt, "serverUpdatedAt kept from local")
         // Older backup: row untouched.
