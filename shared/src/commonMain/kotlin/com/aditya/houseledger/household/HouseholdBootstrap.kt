@@ -13,6 +13,7 @@ import com.aditya.houseledger.data.entities.HouseholdEntity
 import com.aditya.houseledger.data.entities.MemberEntity
 import com.aditya.houseledger.data.entities.WalletEntity
 import com.aditya.houseledger.entries.writeTx
+import com.aditya.houseledger.sync.RemoteHousehold
 
 private const val OWNER_COLOUR = 0xFF1E88E5L
 
@@ -57,6 +58,15 @@ class HouseholdBootstrap(
             db.categoryDao().insert(CategoryEntity(ids.newId(), householdId, name, emoji, kind, i, false, meta))
         }
         householdId
+    }
+
+    /**
+     * Stores a household that already exists in the cloud: the household and member rows only. Its wallets and
+     * categories arrive by pull, so no defaults are created here.
+     */
+    suspend fun adopt(h: RemoteHousehold) = db.writeTx {
+        db.householdDao().upsert(HouseholdEntity(h.id, h.name, h.ownerUid, h.createdAt))
+        h.members.forEach { db.memberDao().upsert(MemberEntity(h.id, it.uid, it.name, it.colour, it.role, it.joinedAt)) }
     }
 
     /**

@@ -20,12 +20,14 @@ import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.money.legacyRupeesToPaise
 import com.aditya.houseledger.money.toOccurredDate
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 const val LEGACY_FIRST_IMPORT_KEY = "legacy.firstImportDone"
 
+@Serializable
 data class ImportReport(
     val created: Int,
     val updated: Int,
