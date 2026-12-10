@@ -25,6 +25,8 @@ class CsvImportExportTest {
             return RestorePoint("p${created.size}", kind, label, clock.nowMs(), "f", true, 0)
         }
         override suspend fun list() = emptyList<RestorePoint>()
+        override suspend fun createDailyIfMissing(): RestorePoint? = null
+        override suspend fun prune() = emptyList<RestorePoint>()
     }
 
     @BeforeTest fun setUp() { db = testDb() }

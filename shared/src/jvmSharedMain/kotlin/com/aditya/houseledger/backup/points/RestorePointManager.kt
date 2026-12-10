@@ -80,7 +80,7 @@ class RestorePointManager(
 
     /** One scheduled point per local day: null when a healthy scheduled point already exists today. */
     @OptIn(ExperimentalTime::class)
-    suspend fun createDailyIfMissing(): RestorePoint? = lock.withLock {
+    override suspend fun createDailyIfMissing(): RestorePoint? = lock.withLock {
         withContext(Dispatchers.IO) {
             fun day(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).date
             val today = day(clock.nowMs())
@@ -94,7 +94,7 @@ class RestorePointManager(
     }
 
     /** Applies the retention policy, deleting files and rewriting the index. Returns the removed points. */
-    suspend fun prune(): List<RestorePoint> = lock.withLock {
+    override suspend fun prune(): List<RestorePoint> = lock.withLock {
         withContext(Dispatchers.IO) {
             val all = readIndex()
             val keep = RestorePointPolicy.idsToKeep(all, clock.nowMs(), zone)

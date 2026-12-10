@@ -9,7 +9,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.aditya.houseledger.android.di.appModule
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
-import com.aditya.houseledger.backup.points.RestorePointManager
 import com.aditya.houseledger.session.SessionManager
 import com.aditya.houseledger.session.SignedInUser
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +39,7 @@ class HouseLedgerApp : Application(), Configuration.Provider {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val session = get<SessionManager>().signIn(SignedInUser("local", "Me", null))
-                (session.points as RestorePointManager).createDailyIfMissing()
+                session.points.createDailyIfMissing()
             } catch (e: Throwable) {
                 Log.e(DailyMaintenanceWorker.TAG, "Daily restore point at app start failed", e)
             }

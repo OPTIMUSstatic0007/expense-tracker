@@ -157,6 +157,8 @@ class RestoreEngineTest {
         val failing = object : RestorePoints {
             override suspend fun create(kind: PointKind, label: String): RestorePoint = throw java.io.IOException("disk full")
             override suspend fun list() = emptyList<RestorePoint>()
+            override suspend fun createDailyIfMissing(): RestorePoint? = null
+            override suspend fun prune() = emptyList<RestorePoint>()
         }
         val before = snapshot()
         assertFailsWith<java.io.IOException> { engine(points = failing).apply(s.snapshot, RestoreMode.REPLACE) }
@@ -250,6 +252,8 @@ class RestoreEngineTest {
                 override suspend fun create(kind: PointKind, label: String) =
                     RestorePoint("pt", kind, label, clock.nowMs(), "pt.db", true, 1)
                 override suspend fun list() = emptyList<RestorePoint>()
+                override suspend fun createDailyIfMissing(): RestorePoint? = null
+                override suspend fun prune() = emptyList<RestorePoint>()
             }
             val result = engine(db = fresh, points = stub).apply(snap, RestoreMode.REPLACE)
             assertEquals(9, result.added)

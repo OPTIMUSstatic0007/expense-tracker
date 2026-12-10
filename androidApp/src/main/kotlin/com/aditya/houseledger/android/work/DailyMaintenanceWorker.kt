@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.aditya.houseledger.backup.points.RestorePointManager
 import com.aditya.houseledger.session.SessionManager
 import kotlinx.coroutines.CancellationException
 
@@ -17,7 +16,7 @@ class DailyMaintenanceWorker(
 
     override suspend fun doWork(): Result {
         val session = sessions.current.value ?: return Result.success()
-        val restorePoints = session.points as RestorePointManager
+        val restorePoints = session.points
         var failed = false
         suspend fun step(name: String, block: suspend () -> Unit) {
             try {

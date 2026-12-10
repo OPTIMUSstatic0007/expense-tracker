@@ -72,7 +72,7 @@ class DataCoreOnDeviceTest {
         listOf("", "-wal", "-shm", "-journal").forEach { File(path + it).delete() }
     }
 
-    private fun manager() = session.points as RestorePointManager
+    private fun manager() = session.points
 
     private suspend fun repoWithOneExpense(): EntryRepository {
         val db = session.db
