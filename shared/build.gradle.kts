@@ -28,6 +28,11 @@ kotlin {
     }
 
     sourceSets {
+        // The jvmShared group's withAndroidTarget() does not pick up the new com.android.kotlin.multiplatform.library
+        // target, so the Android compilation would miss jvmSharedMain (RestorePointManager, SqliteFiles, backup codec).
+        androidMain {
+            kotlin.srcDir("src/jvmSharedMain/kotlin")
+        }
         commonMain.dependencies {
             implementation(libs.androidx.room.runtime.kmp)
             implementation(libs.androidx.sqlite.bundled)

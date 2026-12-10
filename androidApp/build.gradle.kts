@@ -13,6 +13,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "2.0.0-dev"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -32,4 +33,14 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.workmanager)
+    // :shared exposes these only as implementation, but the app builds the database graph itself.
+    implementation(libs.androidx.room.runtime.kmp)
+    implementation(libs.kotlinx.datetime)
+    implementation(libs.kotlinx.coroutines.core)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.work.testing)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }
