@@ -33,13 +33,26 @@ class HomeViewModelTest {
     private val cloud = FakeCloudStore { clock.now }
     @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
 
-    @After fun resetMain() = Dispatchers.resetMain()
+    private val store = androidx.lifecycle.ViewModelStore()
+    private val sessions = mutableListOf<AccountSession>()
+
+    /** View models stop and the databases close while Main is still set; only then is Main reset. */
+    @After fun tearDown() {
+        store.clear()
+        runBlocking { sessions.forEach { it.shutdown() } }
+        Dispatchers.resetMain()
+    }
 
     private suspend fun session(): AccountSession =
-        testSessionManager(tmp.root, clock, cloud).signIn(SignedInUser("A", "Asha Rao", "a@example.com"))
+        testSessionManager(tmp.root, clock, cloud).signIn(SignedInUser("A", "Asha Rao", "a@example.com")).also { sessions += it }
 
-    private fun vm(s: AccountSession, beforeRefresh: suspend () -> Unit = {}) =
-        HomeViewModel(s, fixtureZone, beforeRefresh = beforeRefresh)
+    private var vmCount = 0
+    private fun vm(s: AccountSession, beforeRefresh: suspend () -> Unit = {}): HomeViewModel =
+        androidx.lifecycle.ViewModelProvider.create(store, object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) =
+                HomeViewModel(s, fixtureZone, beforeRefresh = beforeRefresh) as T
+        })["home${vmCount++}", HomeViewModel::class]
 
     private suspend fun HomeViewModel.loaded(): HomeUiState = withTimeout(20_000) { state.first { !it.loading } }
 

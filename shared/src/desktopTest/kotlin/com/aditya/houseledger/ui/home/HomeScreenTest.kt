@@ -61,10 +61,27 @@ class HomeScreenTest {
 
     @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
 
-    @After fun resetMain() = Dispatchers.resetMain()
+    private val store = androidx.lifecycle.ViewModelStore()
+    private val sessions = mutableListOf<AccountSession>()
 
-    private fun session(): AccountSession =
-        runBlocking { testSessionManager(tmp.root, clock, cloud).signIn(SignedInUser("A", "Asha Rao", "a@example.com")) }
+    /** View models stop and the databases close while Main is still set; only then is Main reset. */
+    @After fun tearDown() {
+        store.clear()
+        runBlocking { sessions.forEach { it.shutdown() } }
+        Dispatchers.resetMain()
+    }
+
+    private fun session(): AccountSession = runBlocking {
+        testSessionManager(tmp.root, clock, cloud).signIn(SignedInUser("A", "Asha Rao", "a@example.com"))
+    }.also { sessions += it }
+
+    private var vmCount = 0
+    private fun homeVm(s: AccountSession): HomeViewModel =
+        androidx.lifecycle.ViewModelProvider.create(store, object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) =
+                HomeViewModel(s, fixtureZone) as T
+        })["home${vmCount++}", HomeViewModel::class]
 
     private fun ComposeUiTest.themed(content: @androidx.compose.runtime.Composable () -> Unit) = setContent {
         HouseLedgerTheme(ThemeMode.LIGHT, ReducedMotionPlatform, systemDark = false) { content() }
@@ -79,7 +96,7 @@ class HomeScreenTest {
     @Test fun showsFormattedBalanceAndDayTotals() = runComposeUiTest {
         val s = session()
         runBlocking { seedLedger(s.db, clock) }
-        val vm = HomeViewModel(s, fixtureZone)
+        val vm = homeVm(s)
         themed {
             val state by vm.state.collectAsState()
             HomeScreen(state = state, onLoadMore = {}, onOpenEntry = {}, onEditEntry = {}, onDelete = {}, onUndoDelete = {}, onOpenDataHealth = {}, onBackUpNow = {}, onAddEntry = {})
@@ -95,7 +112,7 @@ class HomeScreenTest {
     @Test fun swipeLeftDeletesWithUndo() = runComposeUiTest {
         val s = session()
         val ids = runBlocking { seedLedger(s.db, clock) }
-        val vm = HomeViewModel(s, fixtureZone)
+        val vm = homeVm(s)
         themed {
             val state by vm.state.collectAsState()
             HomeScreen(
@@ -119,7 +136,7 @@ class HomeScreenTest {
     @Test fun swipeRightOpensEditAndTapOpensDetail() = runComposeUiTest {
         val s = session()
         val ids = runBlocking { seedLedger(s.db, clock) }
-        val vm = HomeViewModel(s, fixtureZone)
+        val vm = homeVm(s)
         var edited: String? = null
         var opened: String? = null
         themed {

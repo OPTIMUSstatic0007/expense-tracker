@@ -80,9 +80,10 @@ class RootScreenTest {
     @BeforeTest fun mainDispatcher() = kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Default)
 
     @AfterTest fun tearDown() {
+        // View models stop and the database closes while Main is still set; only then is Main reset.
         hostOwner.viewModelStore.clear()
-        kotlinx.coroutines.Dispatchers.resetMain()
         runBlocking { sessions.signOut() }
+        kotlinx.coroutines.Dispatchers.resetMain()
         dir.deleteRecursively()
     }
 

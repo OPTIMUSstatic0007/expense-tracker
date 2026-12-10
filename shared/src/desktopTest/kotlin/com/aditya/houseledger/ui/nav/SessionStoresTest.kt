@@ -54,9 +54,14 @@ class SessionStoresTest {
 
     @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Default)
 
+    private val hosts = mutableListOf<Host>()
+    private fun newHost() = Host().also { hosts += it }
+
+    /** Screen view models stop and the databases close while Main is still set; only then is Main reset. */
     @AfterTest fun tearDown() {
-        Dispatchers.resetMain()
+        hosts.forEach { it.viewModelStore.clear() }
         runBlocking { sessions.signOut() }
+        Dispatchers.resetMain()
         dir.deleteRecursively()
     }
 
@@ -66,7 +71,7 @@ class SessionStoresTest {
         })["probe", Probe::class]
 
     @Test fun storeSurvivesRecreationAndClearsOnOtherUidOrHostEnd() {
-        val host = Host()
+        val host = newHost()
         val first = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = SessionStores() as T
         })[SessionStores::class]
@@ -88,7 +93,7 @@ class SessionStoresTest {
     @Test fun homeViewModelSurvivesRotationButNotAnotherSession() = runComposeUiTest {
         val a = runBlocking { sessions.signIn(SignedInUser("uA", "Asha", "a@example.com")) }
         runBlocking { seedLedger(a.db, clock) }
-        val host = Host()
+        val host = newHost()
         val stores = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = SessionStores() as T
         })[SessionStores::class]
