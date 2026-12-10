@@ -21,11 +21,17 @@ data class RestorePreview(
     val lastDate: String?,
     val totalBalancePaise: Long,
     val householdId: String,
+    /** Alive backup entries whose local row is soft-deleted: a merge/replace brings these back. */
+    val entriesToRevive: Int,
 )
 
-/** Counts cover entries only. */
+/**
+ * Counts cover entries only. [added] is entries truly missing locally; [revived] is entries brought back from a
+ * local tombstone (the backup copy is alive, the local row was deleted).
+ */
 data class RestoreResult(
     val added: Int,
+    val revived: Int,
     val replaced: Int,
     val unchanged: Int,
     val softDeleted: Int,
@@ -44,7 +50,7 @@ class RestoreEngine(
     private val clock: Clock,
     private val user: CurrentUser,
 ) {
-    fun preview(snapshot: BackupSnapshot): RestorePreview {
+    suspend fun preview(snapshot: BackupSnapshot): RestorePreview {
         val alive = snapshot.entries.filter { it.sync.deletedAt == null }
         // Same rule as LedgerDao.totalBalance: all wallets' opening balances, plus live entries; transfers net to zero.
         val balance = snapshot.wallets.sumOf { it.openingBalancePaise } + alive.sumOf {
@@ -54,6 +60,7 @@ class RestoreEngine(
                 EntryKind.TRANSFER -> 0L
             }
         }
+        val localDeleted = db.entryDao().getAll().filter { it.sync.deletedAt != null }.mapTo(HashSet()) { it.id }
         return RestorePreview(
             entryCount = alive.size,
             deletedCount = snapshot.entries.size - alive.size,
@@ -61,6 +68,7 @@ class RestoreEngine(
             lastDate = alive.maxOfOrNull { it.occurredDate },
             totalBalancePaise = balance,
             householdId = snapshot.manifest.householdId,
+            entriesToRevive = alive.count { it.id in localDeleted },
         )
     }
 
@@ -104,6 +112,7 @@ class RestoreEngine(
         val local = db.entryDao().getAll().associateBy { it.id }
         val tagsByEntry = snapshot.entryTags.groupBy({ it.entryId }, { it.tagId })
         var added = 0
+        var revived = 0
         var replaced = 0
         var unchanged = 0
         var softDeleted = 0
@@ -116,7 +125,11 @@ class RestoreEngine(
                 continue
             }
             entries.upsertAsLocalEdit(backup, HistoryReason.RESTORE, tagIds = tagsByEntry[backup.id].orEmpty())
-            if (insert) added++ else replaced++
+            when {
+                !insert -> replaced++
+                mine == null -> added++
+                else -> revived++
+            }
         }
         if (mode == RestoreMode.REPLACE) {
             val inBackup = snapshot.entries.mapTo(HashSet()) { it.id }
@@ -128,7 +141,7 @@ class RestoreEngine(
                 softDeleted++
             }
         }
-        return RestoreResult(added, replaced, unchanged, softDeleted, beforeRestorePointId = "")
+        return RestoreResult(added, revived, replaced, unchanged, softDeleted, beforeRestorePointId = "")
     }
 
     /** Same MERGE/REPLACE rules as entries, for tables without history. Rows are stamped as local edits. */

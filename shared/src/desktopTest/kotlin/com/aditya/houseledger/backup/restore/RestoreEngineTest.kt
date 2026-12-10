@@ -92,7 +92,8 @@ class RestoreEngineTest {
         assertEquals("local edit", db.entryDao().getById(ids.milkExpense)!!.note)
         assertEquals("from backup", db.entryDao().getById(ids.electricityExpense)!!.note)
         assertNull(db.entryDao().getById(s.c)!!.sync.deletedAt)
-        assertEquals(1, result.added)
+        assertEquals(0, result.added)
+        assertEquals(1, result.revived)
         assertEquals(1, result.replaced)
         assertEquals(0, result.softDeleted)
         assertEquals(7, result.unchanged)
@@ -110,7 +111,8 @@ class RestoreEngineTest {
         assertEquals(clock.now, c.sync.deletedAt)
         assertTrue(c.sync.dirty)
         assertEquals(1, result.softDeleted)
-        assertEquals(1, result.added)
+        assertEquals(0, result.added)
+        assertEquals(1, result.revived)
         assertEquals(1, result.replaced)
         assertTrue(repo().observeRecentlyDeleted().first().any { it.id == s.c })
         assertTrue(repo().historyOf(s.c).any { it.reason == HistoryReason.RESTORE })
@@ -178,6 +180,17 @@ class RestoreEngineTest {
         assertEquals("2027-01-02", p.lastDate)
         assertEquals(44_58_300L, p.totalBalancePaise)
         assertEquals(ids.householdId, p.householdId)
+        assertEquals(0, p.entriesToRevive)
+    }
+
+    @Test
+    fun previewCountsEntriesToRevive() = runBlocking {
+        val s = scenario()
+        // Local DB has A (dmart) soft-deleted; the backup copy of A is alive.
+        assertEquals(1, engine().preview(s.snapshot).entriesToRevive)
+        val result = engine().apply(s.snapshot, RestoreMode.MERGE)
+        assertEquals(result.revived, 1)
+        assertEquals(0, engine().preview(s.snapshot).entriesToRevive)
     }
 
     @Test
@@ -213,6 +226,7 @@ class RestoreEngineTest {
             }
             val result = engine(db = fresh, points = stub).apply(snap, RestoreMode.REPLACE)
             assertEquals(9, result.added)
+            assertEquals(0, result.revived)
             assertEquals(0, result.softDeleted)
             val restored = SnapshotExporter(fresh).export("test", clock)
             assertEquals(snap.household, restored.household)
