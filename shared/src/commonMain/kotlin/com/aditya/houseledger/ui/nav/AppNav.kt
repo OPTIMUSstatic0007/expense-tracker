@@ -12,10 +12,8 @@ import androidx.compose.material3.Icon
 import com.aditya.houseledger.ui.components.Glyphs
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -29,9 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.ui.add.AddEntrySheetHost
+import com.aditya.houseledger.ui.add.AddEntryViewModel
 import com.aditya.houseledger.ui.components.EmptyState
 import com.aditya.houseledger.ui.home.HomeTab
 import com.aditya.houseledger.ui.components.ScreenTitle
@@ -54,20 +54,23 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     val tab = Tab.entries[tabIndex]
     val pushed = remember { mutableStateListOf<Route>() }
     var debugOpen by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf<Route.AddEntry?>(null) }
+    // Saved, so a rotation with the sheet open comes back to the same form.
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var sheetEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openSheet: (String?) -> Unit = { id -> sheetEditId = id; sheetOpen = true }
 
     val overlayOpen = pushed.isNotEmpty() || debugOpen
-    BackHandler(enabled = sheet != null) { sheet = null }
-    BackHandler(enabled = sheet == null && debugOpen) { debugOpen = false }
-    BackHandler(enabled = sheet == null && !debugOpen && pushed.isNotEmpty()) { pushed.removeAt(pushed.lastIndex) }
-    BackHandler(enabled = sheet == null && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
+    // The open sheet handles Back itself (it may need to ask before closing).
+    BackHandler(enabled = !sheetOpen && debugOpen) { debugOpen = false }
+    BackHandler(enabled = !sheetOpen && !debugOpen && pushed.isNotEmpty()) { pushed.removeAt(pushed.lastIndex) }
+    BackHandler(enabled = !sheetOpen && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
 
     CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
+    Box(modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!overlayOpen) BottomBar(selected = tab, onSelect = { tabIndex = it.ordinal }, onAdd = { sheet = Route.AddEntry() })
+            if (!overlayOpen) BottomBar(selected = tab, onSelect = { tabIndex = it.ordinal }, onAdd = { openSheet(null) })
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -83,29 +86,26 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
                     tab,
                     session = session,
                     onOpen = { pushed.add(it) },
-                    onEdit = { sheet = Route.AddEntry(it) },
-                    onAdd = { sheet = Route.AddEntry() },
+                    onEdit = { openSheet(it) },
+                    onAdd = { openSheet(null) },
                     onDebug = if (debugContent != null) ({ debugOpen = true }) else null,
                 )
             }
         }
     }
-    }
 
-    sheet?.let { add ->
-        ModalBottomSheet(
-            onDismissRequest = { sheet = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            // The add form (Task 3) replaces this placeholder.
-            Box(Modifier.testTag("add-sheet").padding(horizontal = 20.dp, vertical = 24.dp)) {
-                Text(
-                    if (add.editId == null) "Add entry" else "Edit entry",
-                    style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
+    if (sheetOpen) {
+        // The sheet's view model lives in its own store, emptied when the sheet closes, so each opening starts fresh.
+        val sheetVm = viewModel(viewModelStoreOwner = stores.sheetOwner(), key = "add-entry") { AddEntryViewModel(session, sheetEditId) }
+        AddEntrySheetHost(
+            vm = sheetVm,
+            onClose = {
+                sheetOpen = false
+                stores.releaseSheet()
+            },
+        )
+    }
+    }
     }
 }
 

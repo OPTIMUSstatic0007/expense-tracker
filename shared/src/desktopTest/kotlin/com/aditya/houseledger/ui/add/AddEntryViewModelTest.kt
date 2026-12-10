@@ -62,11 +62,11 @@ class AddEntryViewModelTest {
     }
 
     private var n = 0
-    private fun vm(s: AccountSession, editId: String? = null): AddEntryViewModel =
+    private fun vm(s: AccountSession, editId: String? = null, remember: (suspend (String) -> Unit)? = null): AddEntryViewModel =
         ViewModelProvider.create(store, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras) =
-                AddEntryViewModel(s, editId, fixtureZone) as T
+                (if (remember == null) AddEntryViewModel(s, editId, fixtureZone) else AddEntryViewModel(s, editId, fixtureZone, remember)) as T
         })["vm${n++}", AddEntryViewModel::class]
 
     private suspend fun AddEntryViewModel.ready(): AddEntryUi = withTimeout(20_000) { ui.first { !it.loading } }
@@ -135,6 +135,18 @@ class AddEntryViewModelTest {
         assertEquals(groceries.id, e.categoryId)
         assertEquals("weekly shop", e.note)
         assertEquals(card.id, s.db.syncStateDao().getByKey("ui.lastWalletId")?.value)
+    }
+
+    @Test fun savedEntryReportsSuccessEvenIfRememberingTheWalletFails() = runBlocking {
+        val s = session()
+        val v = vm(s, remember = { throw java.io.IOException("disk full") })
+        v.ready()
+        v.typeAmount("120")
+        v.setCategory(s.db.categoryDao().getAll().first { it.name == "Groceries" }.id)
+        assertTrue(v.save())
+        assertNull(v.ui.value.error)
+        assertEquals(1, s.db.entryDao().getAll().size)
+        assertFalse(v.ui.value.saving)
     }
 
     @Test fun transferSavesWithoutCategory() = runBlocking {

@@ -70,6 +70,18 @@ class SessionStoresTest {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = Probe() as T
         })["probe", Probe::class]
 
+    @Test fun sheetOwnerIsFreshAfterReleaseAndClearedWithTheSession() {
+        val stores = SessionStores()
+        val first = probe(stores.sheetOwner())
+        assertSame(first, probe(stores.sheetOwner())) // rotation with the sheet open keeps its view model
+        stores.releaseSheet() // the sheet closed
+        assertTrue(first.cleared)
+        val second = probe(stores.sheetOwner())
+        assertNotSame(first, second)
+        stores.clear() // sign-out
+        assertTrue(second.cleared)
+    }
+
     @Test fun storeSurvivesRecreationAndClearsOnOtherUidOrHostEnd() {
         val host = newHost()
         val first = ViewModelProvider.create(host, object : ViewModelProvider.Factory {

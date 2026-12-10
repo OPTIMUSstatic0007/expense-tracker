@@ -3,6 +3,7 @@ package com.aditya.houseledger.android.di
 import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.cloud.FirestoreCloudStore
+import com.aditya.houseledger.android.platform.AndroidHaptics
 import com.aditya.houseledger.android.platform.AndroidPlatformUi
 import com.aditya.houseledger.android.platform.DataStoreDeviceSettings
 import com.aditya.houseledger.android.session.AndroidSessionOpener
@@ -20,6 +21,7 @@ import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.onboarding.HouseholdOnboarding
 import com.aditya.houseledger.onboarding.LegacyImportFlow
 import com.aditya.houseledger.platform.DeviceSettings
+import com.aditya.houseledger.platform.Haptics
 import com.aditya.houseledger.platform.PlatformUi
 import com.aditya.houseledger.android.debug.DebugController
 import com.aditya.houseledger.session.AccountSession
@@ -63,6 +65,7 @@ val appModule = module {
 
     single<DeviceSettings> { DataStoreDeviceSettings(androidContext()) }
     single<PlatformUi> { AndroidPlatformUi(androidContext()) }
+    single<Haptics> { AndroidHaptics(androidContext()) }
 
     single { SyncScheduler(WorkManager.getInstance(androidContext())) }
     single { ForegroundSync(get(), get(), get()) }

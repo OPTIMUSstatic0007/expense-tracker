@@ -113,18 +113,26 @@ class HomeScreenTest {
         val s = session()
         val ids = runBlocking { seedLedger(s.db, clock) }
         val vm = homeVm(s)
+        var confirms = 0
+        val haptics = object : com.aditya.houseledger.platform.Haptics {
+            override fun tick() = Unit
+            override fun confirm() { confirms++ }
+        }
         themed {
-            val state by vm.state.collectAsState()
-            HomeScreen(
-                state = state, onLoadMore = {}, onOpenEntry = {}, onEditEntry = {},
-                onDelete = { vm.delete(it) }, onUndoDelete = { vm.undoDelete(it) },
-                onOpenDataHealth = {}, onBackUpNow = {}, onAddEntry = {},
-            )
+            CompositionLocalProvider(com.aditya.houseledger.platform.LocalHaptics provides haptics) {
+                val state by vm.state.collectAsState()
+                HomeScreen(
+                    state = state, onLoadMore = {}, onOpenEntry = {}, onEditEntry = {},
+                    onDelete = { vm.delete(it) }, onUndoDelete = { vm.undoDelete(it) },
+                    onOpenDataHealth = {}, onBackUpNow = {}, onAddEntry = {},
+                )
+            }
         }
         val row = "entry-${ids.dmartExpense}"
         waitForTag(row)
         onNodeWithTag(row).performTouchInput { swipeLeft() }
         waitUntil(timeoutMillis = 10_000L) { onAllNodesWithTagCount(row) == 0 }
+        assertEquals(1, confirms) // the delete buzz
         onNodeWithText("Entry deleted").assertIsDisplayed()
         onNodeWithText("Undo").assertIsDisplayed()
         onNodeWithText("Undo").performClick()

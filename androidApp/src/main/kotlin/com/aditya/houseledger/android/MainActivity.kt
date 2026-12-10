@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,6 +18,8 @@ import com.aditya.houseledger.android.debug.DebugScreen
 import com.aditya.houseledger.backup.points.RestorePoint
 import com.aditya.houseledger.backup.points.RestorePointFiles
 import com.aditya.houseledger.platform.DeviceSettings
+import com.aditya.houseledger.platform.Haptics
+import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.platform.PlatformUi
 import com.aditya.houseledger.platform.ThemeMode
 import com.aditya.houseledger.session.SessionManager
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private val starter: SessionStarter by inject()
     private val deviceSettings: DeviceSettings by inject()
     private val platform: PlatformUi by inject()
+    private val haptics: Haptics by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -77,11 +81,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                RootScreen(inputs, actions, debugContent = {
-                    val state by controller.state.collectAsState()
-                    LaunchedEffect(Unit) { controller.refreshCloudCount() }
-                    DebugScreen(state, debugActions)
-                })
+                CompositionLocalProvider(LocalHaptics provides haptics) {
+                    RootScreen(inputs, actions, debugContent = {
+                        val state by controller.state.collectAsState()
+                        LaunchedEffect(Unit) { controller.refreshCloudCount() }
+                        DebugScreen(state, debugActions)
+                    })
+                }
             }
         }
     }

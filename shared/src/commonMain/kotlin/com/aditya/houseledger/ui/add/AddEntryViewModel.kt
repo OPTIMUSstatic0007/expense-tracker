@@ -47,8 +47,17 @@ class AddEntryViewModel(
     private val session: AccountSession,
     private val editId: String?,
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
+    /** Remembers the wallet for next time. Best effort: a failure here never turns a saved entry into an error. */
+    private val rememberWallet: suspend (String) -> Unit = { id ->
+        session.db.syncStateDao().upsert(SyncStateEntity(LAST_WALLET_KEY, id))
+    },
 ) : ViewModel() {
     private val _ui = MutableStateFlow(AddEntryUi())
+
+    val zoneId: TimeZone get() = zone
+
+    /** The current time, for the sheet's "Today" and "Yesterday" labels. */
+    fun nowMs(): Long = session.clock.nowMs()
     val ui: StateFlow<AddEntryUi> = _ui.asStateFlow()
 
     private var allCategories: List<CategoryEntity> = emptyList()
@@ -115,6 +124,9 @@ class AddEntryViewModel(
 
     private fun edit(f: (AddEntryState) -> AddEntryState) = _ui.update { it.copy(form = f(it.form)) }
 
+    /** For callers that rewrite several fields at once, such as a quick-add parser. */
+    fun update(change: (AddEntryState) -> AddEntryState) = edit(change)
+
     fun press(key: PadKey) = edit { it.press(key) }
 
     fun setKind(kind: EntryKind) = _ui.update { it.copy(form = it.form.withKind(kind), categories = categoriesFor(kind)) }
@@ -142,10 +154,18 @@ class AddEntryViewModel(
         _ui.update { it.copy(saving = true, error = null) }
         return try {
             write(form)
-            session.db.syncStateDao().upsert(SyncStateEntity(LAST_WALLET_KEY, form.walletId))
+            // The entry exists now, so from here on the save has succeeded whatever happens to the remembered wallet.
+            try {
+                rememberWallet(form.walletId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Only the next default wallet is lost.
+            }
             _ui.update { it.copy(saving = false) }
             true
         } catch (e: CancellationException) {
+            _ui.update { it.copy(saving = false) }
             throw e
         } catch (e: Exception) {
             _ui.update { it.copy(saving = false, error = "Couldn't save this entry. Try again.") }

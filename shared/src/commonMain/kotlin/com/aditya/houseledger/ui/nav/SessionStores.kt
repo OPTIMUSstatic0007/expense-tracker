@@ -8,11 +8,16 @@ import androidx.lifecycle.ViewModelStoreOwner
  * Holds the screen view models of the signed-in account. It is itself a ViewModel of the host (the activity), so it
  * survives rotation. The store is cleared when another account takes over, on [clear] (sign-out), and when the
  * host finishes for good.
+ *
+ * The add/edit sheet gets a store of its own ([sheetOwner]) that is emptied when the sheet closes, so every opening
+ * starts from a fresh form while a rotation with the sheet open keeps what was typed.
  */
 class SessionStores : ViewModel() {
     private var key: String? = null
     private var store: ViewModelStore? = null
     private var owner: ViewModelStoreOwner? = null
+    private var sheetStore: ViewModelStore? = null
+    private var sheet: ViewModelStoreOwner? = null
 
     /** The owner for [uid]'s screens. The same instance comes back until the uid changes or [clear] runs. */
     fun ownerFor(uid: String): ViewModelStoreOwner {
@@ -26,8 +31,26 @@ class SessionStores : ViewModel() {
         return o
     }
 
+    /** The owner of the open add/edit sheet's view model. The same instance comes back until [releaseSheet] or [clear]. */
+    fun sheetOwner(): ViewModelStoreOwner {
+        sheet?.let { return it }
+        val s = ViewModelStore()
+        val o = object : ViewModelStoreOwner { override val viewModelStore = s }
+        sheetStore = s
+        sheet = o
+        return o
+    }
+
+    /** Stops the add/edit sheet's view model; the next [sheetOwner] is a fresh one. */
+    fun releaseSheet() {
+        sheetStore?.clear()
+        sheetStore = null
+        sheet = null
+    }
+
     /** Stops every screen view model of the current account. */
     fun clear() {
+        releaseSheet()
         store?.clear()
         store = null
         owner = null

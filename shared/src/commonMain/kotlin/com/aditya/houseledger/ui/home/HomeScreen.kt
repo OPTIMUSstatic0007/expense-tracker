@@ -61,6 +61,7 @@ import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.WalletBalance
 import com.aditya.houseledger.money.formatInr
+import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.ui.components.AnimatedBalance
 import com.aditya.houseledger.ui.components.MemberAvatar
 import com.aditya.houseledger.ui.components.MoneyText
@@ -120,7 +121,9 @@ fun HomeScreen(
         state.sections.flatMap { it.entries }.mapIndexed { i, e -> e.id to i }.toMap()
     }
 
+    val haptics = LocalHaptics.current
     val deleteWithUndo: (String) -> Unit = { id ->
+        haptics.confirm()
         onDelete(id)
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -309,10 +312,12 @@ private fun EntryRow(
     onDelete: () -> Unit,
 ) {
     val colours = LocalHlColors.current
+    // The swipe can report its end twice; the delete (and its buzz and snackbar) must happen once.
+    var deleted by remember { mutableStateOf(false) }
     val dismiss = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
-                SwipeToDismissBoxValue.EndToStart -> { onDelete(); true }
+                SwipeToDismissBoxValue.EndToStart -> { if (!deleted) { deleted = true; onDelete() }; true }
                 SwipeToDismissBoxValue.StartToEnd -> { onEdit(); false }
                 SwipeToDismissBoxValue.Settled -> false
             }
