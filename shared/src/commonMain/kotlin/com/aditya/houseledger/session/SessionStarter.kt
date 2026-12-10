@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val SAFE_UID = Regex("^[A-Za-z0-9_-]{1,128}$")
 
@@ -30,12 +32,26 @@ class SessionStarter(
     private val error = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = error.asStateFlow()
 
+    /** Every run (from the auth collector or [retry]) goes through this lock, so runs never overlap. */
+    private val runLock = Mutex()
+
     fun start(scope: CoroutineScope) {
         scope.launch {
             // A plain sequential collect: a run is never cancelled half way by the next emission.
             auth.user.distinctUntilChanged { old, new -> old?.uid == new?.uid }.collect { user ->
-                if (user == null) signOut() else process(user)
+                runLock.withLock { if (user == null) signOut() else process(user) }
             }
+        }
+    }
+
+    /**
+     * Runs the whole start process again for the user who is signed in now (for example after an offline onboarding
+     * or import failed). Waits for a run in progress; does nothing when signed out. Failures land in [lastError].
+     */
+    suspend fun retry() {
+        runLock.withLock {
+            val user = auth.user.value ?: return
+            process(user)
         }
     }
 

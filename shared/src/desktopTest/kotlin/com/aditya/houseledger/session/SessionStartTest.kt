@@ -130,6 +130,28 @@ class SessionStartTest {
     }
 
     @Test
+    fun retryAfterFailedOnboardingCreatesHouseholdAndClearsError(): Unit = runBlocking {
+        fake.offline = true
+        val st = starter()
+        auth.state.value = a
+        await("error") { st.lastError.value != null }
+        fake.offline = false
+        st.retry()
+        val s = assertNotNull(sessions.current.value)
+        val hid = assertNotNull(s.db.householdDao().firstId())
+        assertNotNull(fake.readHousehold(hid))
+        assertNull(st.lastError.value)
+    }
+
+    @Test
+    fun retryWhenSignedOutDoesNothing(): Unit = runBlocking {
+        val st = starter()
+        st.retry()
+        assertNull(sessions.current.value)
+        assertNull(st.lastError.value)
+    }
+
+    @Test
     fun unsafeUidIsRefused(): Unit = runBlocking {
         val st = starter()
         auth.state.value = SignedInUser("../evil", "X", null)
