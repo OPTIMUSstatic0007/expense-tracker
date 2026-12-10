@@ -21,6 +21,9 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     private val changeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
     private var lastStamp = Long.MIN_VALUE
 
+    /** While true every cloud call throws, like a dead connection. */
+    var offline = false
+
     val writes = mutableListOf<FakeWrite>()
     val legacy = mutableMapOf<String, List<LegacyTransaction>>()
 
@@ -47,6 +50,7 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
         fields: JsonObject,
         remoteWins: (RemoteDoc) -> Boolean,
     ): PushOutcome {
+        if (offline) throw RuntimeException("offline")
         failures.remove(collection to id)?.let { throw it }
         val key = Triple(hid, collection, id)
         docs[key]?.let { if (remoteWins(it)) return PushOutcome.RemoteWon(it) }
@@ -57,14 +61,22 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
         return PushOutcome.Written(at)
     }
 
-    override suspend fun pullSince(hid: String, collection: CloudCollection, sinceMs: Long): List<RemoteDoc> =
+    override suspend fun pullSince(hid: String, collection: CloudCollection, sinceMs: Long): List<RemoteDoc> {
+        if (offline) throw RuntimeException("offline")
+        return pullSinceOnline(hid, collection, sinceMs)
+    }
+
+    private fun pullSinceOnline(hid: String, collection: CloudCollection, sinceMs: Long): List<RemoteDoc> =
         docs.filterKeys { it.first == hid && it.second == collection }.values
             .filter { (it.updatedAtMs ?: 0L) > sinceMs }
             .sortedBy { it.updatedAtMs }
 
     override fun changes(hid: String): Flow<Unit> = changeFlow.asSharedFlow()
 
-    override suspend fun readHousehold(hid: String): RemoteHousehold? = households[hid]
+    override suspend fun readHousehold(hid: String): RemoteHousehold? {
+        if (offline) throw RuntimeException("offline")
+        return households[hid]
+    }
 
     override suspend fun createHousehold(h: RemoteHousehold) {
         households[h.id] = h
