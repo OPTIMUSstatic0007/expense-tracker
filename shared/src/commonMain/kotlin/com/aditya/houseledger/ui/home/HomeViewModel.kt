@@ -38,6 +38,10 @@ data class HomeUiState(
     val sections: List<DaySection> = emptyList(),
     val canLoadMore: Boolean = false,
     val showBackupReminder: Boolean = false,
+    /** Whole days since the last off-phone backup; null when none was ever made. */
+    val backupAgeDays: Long? = null,
+    /** Category id to name, so rows can show what an entry was for. */
+    val categoryNames: Map<String, String> = emptyMap(),
     /** Plain-language message when the last load failed; cleared by the next successful load. */
     val error: String? = null,
 )
@@ -66,9 +70,16 @@ class HomeViewModel(
     private val ledger get() = session.ledger
     init {
         viewModelScope.launch {
-            launch { session.syncStatus.collect { s -> _state.update { it.copy(syncStatus = s) } } }
-            launch { session.db.memberDao().observeAll().collect { m -> _state.update { it.copy(members = m) } } }
-            ledger.observeChanges().collect { guarded { refresh() } }
+            launch { guarded { session.syncStatus.collect { s -> _state.update { it.copy(syncStatus = s) } } } }
+            launch { guarded { session.db.memberDao().observeAll().collect { m -> _state.update { it.copy(members = m) } } } }
+            launch {
+                guarded {
+                    session.db.categoryDao().observeAll().collect { c ->
+                        _state.update { it.copy(categoryNames = c.associate { cat -> cat.id to cat.name }) }
+                    }
+                }
+            }
+            guarded { ledger.observeChanges().collect { guarded { refresh() } } }
         }
     }
 
@@ -87,13 +98,23 @@ class HomeViewModel(
         }
     }
 
-    private suspend fun guarded(block: suspend () -> Unit) {
+    /** Soft-deletes an entry (history row DELETE); the list refreshes through the change feed. */
+    fun delete(id: String) {
+        viewModelScope.launch { guarded("Couldn't delete that entry. Try again.") { session.entries.softDelete(id) } }
+    }
+
+    /** Brings a deleted entry back (history row UNDELETE). */
+    fun undoDelete(id: String) {
+        viewModelScope.launch { guarded("Couldn't bring that entry back. Open Recently deleted to restore it.") { session.entries.undoDelete(id) } }
+    }
+
+    private suspend fun guarded(message: String = LOAD_FAILED, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(loading = false, error = "Couldn't load your entries. Pull to retry.") }
+            _state.update { it.copy(loading = false, error = message) }
         }
     }
 
@@ -111,7 +132,8 @@ class HomeViewModel(
         val today = toOccurredDate(now, zone)
         val month = ledger.monthSummary(yearMonthOf(today))
         val totals: Map<String, DayTotal> = ledger.dayTotals(loaded.map { it.occurredDate }.distinct()).associateBy { it.date }
-        val reminder = backupReminderDue(BackupLog(session.db).lastOffPhoneExport(), now)
+        val lastBackup = BackupLog(session.db).lastOffPhoneExport()
+        val reminder = backupReminderDue(lastBackup, now)
         val balance = ledger.totalBalance()
         val wallets = ledger.walletBalances()
         _state.update {
@@ -124,12 +146,15 @@ class HomeViewModel(
                 sections = groupByDay(loaded, totals, today),
                 canLoadMore = !exhausted,
                 showBackupReminder = reminder,
+                backupAgeDays = lastBackup?.let { at -> maxOf(0L, (now - at) / DAY_MS) },
                 error = null,
             )
         }
     }
 
     private companion object {
+        const val DAY_MS = 24L * 60 * 60 * 1000
+        const val LOAD_FAILED = "Couldn't load your entries."
         const val MAX_ID = "￿"
         fun firstName(displayName: String) = displayName.trim().substringBefore(' ')
     }

@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -69,7 +72,10 @@ class RootScreenTest {
     private var exported: RestorePoint? = null
     private val points = listOf(RestorePoint("p1", PointKind.SCHEDULED, "daily", noonIst("2026-12-09"), "p1.db", true, 4096))
 
+    @BeforeTest fun mainDispatcher() = kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Default)
+
     @AfterTest fun tearDown() {
+        kotlinx.coroutines.Dispatchers.resetMain()
         runBlocking { sessions.signOut() }
         dir.deleteRecursively()
     }

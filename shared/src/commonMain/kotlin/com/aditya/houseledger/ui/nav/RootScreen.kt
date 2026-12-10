@@ -86,7 +86,7 @@ fun RootScreen(
                 val s = setup
                 when {
                     s == null -> Opening()
-                    s.finished -> AppNav(debugContent = debugContent)
+                    s.finished && open != null -> AppNav(open, debugContent = debugContent)
                     else -> OnboardingScreen(setup = s, error = error, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
                 }
             }

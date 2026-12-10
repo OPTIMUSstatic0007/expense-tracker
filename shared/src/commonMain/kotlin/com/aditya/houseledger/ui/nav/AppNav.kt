@@ -17,6 +17,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -29,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.ui.components.EmptyState
+import com.aditya.houseledger.ui.home.HomeTab
 import com.aditya.houseledger.ui.components.ScreenTitle
 import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
 import com.aditya.houseledger.ui.settings.MoreScreen
@@ -42,7 +49,12 @@ import com.aditya.houseledger.ui.settings.MoreScreen
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun AppNav(modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
+fun AppNav(session: AccountSession, modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
+    // Screen state holders live exactly as long as this signed-in session: signing out disposes AppNav, which clears
+    // them before the account's database closes.
+    val storeOwner = remember(session) { SessionStoreOwner() }
+    DisposableEffect(storeOwner) { onDispose { storeOwner.viewModelStore.clear() } }
+
     var tabIndex by rememberSaveable { mutableStateOf(0) }
     val tab = Tab.entries[tabIndex]
     val pushed = remember { mutableStateListOf<Route>() }
@@ -55,6 +67,7 @@ fun AppNav(modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)
     BackHandler(enabled = sheet == null && !debugOpen && pushed.isNotEmpty()) { pushed.removeAt(pushed.lastIndex) }
     BackHandler(enabled = sheet == null && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
 
+    CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -73,11 +86,15 @@ fun AppNav(modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)
                 }
                 else -> TabContent(
                     tab,
+                    session = session,
                     onOpen = { pushed.add(it) },
+                    onEdit = { sheet = Route.AddEntry(it) },
+                    onAdd = { sheet = Route.AddEntry() },
                     onDebug = if (debugContent != null) ({ debugOpen = true }) else null,
                 )
             }
         }
+    }
     }
 
     sheet?.let { add ->
@@ -97,13 +114,36 @@ fun AppNav(modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)
     }
 }
 
+private class SessionStoreOwner : ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+}
+
 @Composable
-private fun TabContent(tab: Tab, onOpen: (Route) -> Unit, onDebug: (() -> Unit)?) {
+private fun TabContent(
+    tab: Tab,
+    session: AccountSession,
+    onOpen: (Route) -> Unit,
+    onEdit: (String) -> Unit,
+    onAdd: () -> Unit,
+    onDebug: (() -> Unit)?,
+) {
+    if (tab == Tab.Home) {
+        // Home draws its own greeting, tagged title-home.
+        HomeTab(
+            session,
+            onOpenEntry = { onOpen(Route.EntryDetail(it)) },
+            onEditEntry = onEdit,
+            onOpenDataHealth = { onOpen(Route.DataHealth) },
+            onBackUpNow = { onOpen(Route.BackupExport) },
+            onAddEntry = onAdd,
+        )
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(tab.label, "title-${tab.name.lowercase()}")
         Box(Modifier.weight(1f)) {
             when (tab) {
-                Tab.Home -> EmptyState("Nothing here yet", "Entries you add will show up here.")
+                Tab.Home -> Unit
                 Tab.Insights -> EmptyState("Nothing to show yet", "Charts for your spending will show up here.")
                 Tab.Budgets -> BudgetsPlaceholder()
                 Tab.More -> MoreScreen(onOpen = onOpen, onDebug = onDebug)
