@@ -11,6 +11,7 @@ import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.entries.writeTx
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,6 +34,20 @@ class SyncEngine(
 ) {
     /** One run at a time: push and (later) pull share this lock so they never interleave. */
     private val lock = Mutex()
+    /**
+     * Runs [action] once no sync run is in flight, holding the lock so none can start meanwhile. Waits at most
+     * [timeoutMs]; after that it runs [action] anyway, and a run still going then fails on the closed database
+     * before its markClean, leaving its rows dirty.
+     */
+    suspend fun runWhenIdle(timeoutMs: Long, action: () -> Unit) {
+        val got = withTimeoutOrNull(timeoutMs) { lock.lock(); true } ?: false
+        try {
+            action()
+        } finally {
+            if (got) lock.unlock()
+        }
+    }
+
     private val failures get() = db.syncFailureDao()
 
     /** A synced table seen through the engine: its dirty rows as documents, and how to store a winning remote doc. */

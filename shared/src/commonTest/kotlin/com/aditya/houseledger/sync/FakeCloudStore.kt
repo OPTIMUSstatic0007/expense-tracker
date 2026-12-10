@@ -24,6 +24,9 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     /** While true every cloud call throws, like a dead connection. */
     var offline = false
 
+    /** Test hook run at the start of every push, e.g. to suspend a push mid-flight. */
+    var beforePush: (suspend () -> Unit)? = null
+
     val writes = mutableListOf<FakeWrite>()
     val legacy = mutableMapOf<String, List<LegacyTransaction>>()
 
@@ -50,6 +53,7 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
         fields: JsonObject,
         remoteWins: (RemoteDoc) -> Boolean,
     ): PushOutcome {
+        beforePush?.invoke()
         if (offline) throw RuntimeException("offline")
         failures.remove(collection to id)?.let { throw it }
         val key = Triple(hid, collection, id)

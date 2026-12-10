@@ -17,7 +17,7 @@ class SessionManager(private val open: suspend (SignedInUser) -> AccountSession)
         if (existing != null && existing.user.uid == user.uid) return existing
         existing?.let {
             state.value = null
-            it.close()
+            it.shutdown()
         }
         open(user).also { state.value = it }
     }
@@ -25,7 +25,7 @@ class SessionManager(private val open: suspend (SignedInUser) -> AccountSession)
     suspend fun signOut() = lock.withLock {
         val existing = state.value ?: return@withLock
         state.value = null
-        existing.close()
+        existing.shutdown()
     }
 
     fun requireCurrent(): AccountSession = state.value ?: throw IllegalStateException("not signed in")

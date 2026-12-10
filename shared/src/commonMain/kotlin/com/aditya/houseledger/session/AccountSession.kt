@@ -24,10 +24,17 @@ class AccountSession(
     val clock: Clock,
     val ids: IdGenerator,
     cloud: CloudStore,
+    private val closeWaitMs: Long = 10_000,
 ) : AutoCloseable {
     val engine = SyncEngine(db, cloud, entries, clock) { db.householdDao().firstId() ?: error("no household yet") }
     val syncStatus: Flow<SyncStatus> = observeSyncStatus(db)
 
+    /** Waits (bounded) for an in-flight sync run, then closes the database while holding the engine lock. */
+    suspend fun shutdown() {
+        engine.runWhenIdle(closeWaitMs) { db.close() }
+    }
+
+    /** Closes immediately; prefer [shutdown], which lets a running sync finish first. */
     override fun close() {
         db.close()
     }
