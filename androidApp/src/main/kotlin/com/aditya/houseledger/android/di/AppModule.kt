@@ -3,6 +3,8 @@ package com.aditya.houseledger.android.di
 import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.cloud.FirestoreCloudStore
+import com.aditya.houseledger.android.platform.AndroidPlatformUi
+import com.aditya.houseledger.android.platform.DataStoreDeviceSettings
 import com.aditya.houseledger.android.session.AndroidSessionOpener
 import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
@@ -17,6 +19,8 @@ import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.onboarding.HouseholdOnboarding
 import com.aditya.houseledger.onboarding.LegacyImportFlow
+import com.aditya.houseledger.platform.DeviceSettings
+import com.aditya.houseledger.platform.PlatformUi
 import com.aditya.houseledger.android.debug.DebugController
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.AuthGateway
@@ -56,6 +60,9 @@ val appModule = module {
             importFlow = services::importFlow,
         )
     }
+
+    single<DeviceSettings> { DataStoreDeviceSettings(androidContext()) }
+    single<PlatformUi> { AndroidPlatformUi(androidContext()) }
 
     single { SyncScheduler(WorkManager.getInstance(androidContext())) }
     single { ForegroundSync(get(), get(), get()) }
