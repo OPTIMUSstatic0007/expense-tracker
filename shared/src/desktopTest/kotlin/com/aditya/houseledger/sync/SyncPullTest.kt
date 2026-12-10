@@ -239,4 +239,37 @@ class SyncPullTest {
         assertTrue(failure.error.isNotBlank())
         assertEquals(newest, r.cursor("entries"))
     }
+
+    @Test
+    fun poisonDocIsNotRecountedWithinBackoff() = runBlocking {
+        val r = rig()
+        fake.setRemote(r.hid, CloudCollection.ENTRIES, RemoteDoc("bad", buildJsonObject { put("kind", "EXPENSE") }, null))
+        r.engine.pull()
+        clock.now += 10_000
+        r.engine.pull()
+        r.engine.pull()
+        assertEquals(1, r.db.syncFailureDao().getById("entries", "bad")!!.attempts)
+
+        clock.now += 31_000
+        r.engine.pull()
+        assertEquals(2, r.db.syncFailureDao().getById("entries", "bad")!!.attempts)
+    }
+
+    @Test
+    fun identicalPullKeepsPushFailureOfDirtyRow() = runBlocking {
+        val r = rig()
+        val id = r.addEntry(5_000)
+        val local = r.db.entryDao().getById(id)!!
+        fake.failNext(CloudCollection.ENTRIES, id, RuntimeException("boom"))
+        r.engine.push()
+        val before = r.db.syncFailureDao().getById("entries", id)!!
+        // Remote holds the identical version (same editedAt/editedBy) while the local row is still dirty.
+        fake.setRemote(r.hid, CloudCollection.ENTRIES, RemoteDoc(id, CloudMapping.entryToFields(local, emptyList()), null))
+
+        val report = r.engine.pull()
+
+        assertEquals(0, report.applied)
+        assertTrue(r.db.entryDao().getById(id)!!.sync.dirty)
+        assertEquals(before, r.db.syncFailureDao().getById("entries", id))
+    }
 }

@@ -46,7 +46,7 @@ class SyncEngine(
         val pull: suspend (hid: String, doc: RemoteDoc) -> PullResult,
     )
 
-    private enum class PullResult { APPLIED, KEPT_LOCAL, UNCHANGED }
+    private enum class PullResult { APPLIED, KEPT_LOCAL, UNCHANGED, UNCHANGED_DIRTY }
 
     private class LocalRow(val id: String, val editedAt: Long, val editedBy: String, val fields: JsonObject)
 
@@ -163,10 +163,14 @@ class SyncEngine(
                     when (syncable.pull(hid, doc)) {
                         PullResult.APPLIED -> { applied++; failures.delete(path, doc.id) }
                         PullResult.UNCHANGED -> { unchanged++; failures.delete(path, doc.id) }
+                        // A dirty row keeps its push failure and backoff until it actually pushes.
+                        PullResult.UNCHANGED_DIRTY -> unchanged++
                         PullResult.KEPT_LOCAL -> kept++
                     }
                 } catch (e: IllegalArgumentException) {
-                    recordFailure(path, doc.id, failures.getById(path, doc.id), e)
+                    // The overlap window re-fetches a poison doc on every pull; only a due failure counts as an attempt.
+                    val previous = failures.getById(path, doc.id)
+                    if (previous == null || previous.nextAttemptAt <= clock.nowMs()) recordFailure(path, doc.id, previous, e)
                 }
             }
             if (newest != cursor) db.syncStateDao().upsert(SyncStateEntity(key, newest.toString()))
@@ -212,7 +216,7 @@ class SyncEngine(
     private fun decide(local: SyncMeta?, remote: SyncMeta, identical: Boolean): PullResult? = when {
         local == null -> null
         local.dirty && !ConflictRule.remoteWins(remote.editedAt, remote.editedBy, local.editedAt, local.editedBy) -> PullResult.KEPT_LOCAL
-        identical -> PullResult.UNCHANGED
+        identical -> if (local.dirty) PullResult.UNCHANGED_DIRTY else PullResult.UNCHANGED
         else -> null
     }
 
