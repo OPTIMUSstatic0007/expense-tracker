@@ -29,6 +29,10 @@ sealed class BackupError(message: String) : Exception(message) {
     data class NewerSchema(val fileSchema: Int, val appSchema: Int) :
         BackupError("backup is from a newer app (schema $fileSchema, this app $appSchema)")
     object NotABackup : BackupError("not a HouseLedger backup file")
+
+    /** Magic matches but the container format is newer than this app understands. */
+    data class NewerFormat(val fileFormat: Int, val appFormat: Int) :
+        BackupError("backup file format $fileFormat is newer than this app understands (format $appFormat)")
 }
 
 /**
@@ -37,6 +41,12 @@ sealed class BackupError(message: String) : Exception(message) {
  * The GCM AAD is every byte before the iv. The 32-byte data key is wrapped twice in the header, once under
  * PBKDF2(password) and once under PBKDF2(recovery key), each with its own salt and iv.
  * Plaintext is a zip: `manifest.json` plus one JSON file per table, checked against `manifest.sha256`.
+ *
+ * Platform notes (for the Windows reader): the PBKDF2-HMAC-SHA256 password bytes are the UTF-8 encoding of the
+ * string exactly as typed, with no Unicode normalization (no NFC/NFKC, no trimming). The recovery key is the
+ * exception: it is normalized by [RecoveryKey.normalize] first (dashes/case/spaces stripped). Format byte 0 or any
+ * non-"HLBK" prefix is [BackupError.NotABackup]; a format byte above 1 is [BackupError.NewerFormat]. A header may
+ * carry at most [MAX_KEY_SLOTS] key slots.
  */
 object BackupCodec {
     private const val FORMAT_VERSION = 1
@@ -48,6 +58,7 @@ object BackupCodec {
     private const val TAG_BITS = 128
     private const val PREFIX_LEN = 4 + 1 + 4
     private const val MAX_HEADER = 64 * 1024
+    private const val MAX_KEY_SLOTS = 4
     private const val MAX_ITERATIONS = 10_000_000
     private const val MAX_PLAINTEXT = 1L shl 30
     private val MAGIC = byteArrayOf('H'.code.toByte(), 'L'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
@@ -134,6 +145,7 @@ object BackupCodec {
         val recoveryChars = RecoveryKey.normalize(String(secret)).toCharArray()
         try {
             val header = parseHeader(bytes) ?: throw BackupError.NotABackup
+            if (secret.isEmpty()) throw BackupError.WrongSecret
             val headerEnd = PREFIX_LEN + ByteBuffer.wrap(bytes, 5, 4).int
 
             val dataKey = unwrapDataKey(header, secret, recoveryChars) ?: throw BackupError.WrongSecret
@@ -159,15 +171,20 @@ object BackupCodec {
     private fun parseHeader(bytes: ByteArray): Header? {
         if (bytes.size < PREFIX_LEN) return null
         for (i in MAGIC.indices) if (bytes[i] != MAGIC[i]) return null
-        if (bytes[4].toInt() != FORMAT_VERSION) return null
+        val format = bytes[4].toInt() and 0xFF
+        if (format > FORMAT_VERSION) throw BackupError.NewerFormat(format, FORMAT_VERSION)
+        if (format != FORMAT_VERSION) return null
         val len = ByteBuffer.wrap(bytes, 5, 4).int
         if (len <= 0 || len > MAX_HEADER || PREFIX_LEN.toLong() + len > bytes.size) return null
         return try {
             val h = json.decodeFromString(Header.serializer(), String(bytes, PREFIX_LEN, len, Charsets.UTF_8))
+            if (h.keys.size > MAX_KEY_SLOTS) throw BackupError.Corrupt
             val ok = h.kdf == KDF && h.iterations in 1..MAX_ITERATIONS && h.keys.isNotEmpty() && h.keys.all {
                 b64(it.salt).isNotEmpty() && b64(it.iv).size == IV_LEN && b64(it.wrapped).size == KEY_LEN + TAG_BITS / 8
             }
             if (ok) h else null
+        } catch (e: BackupError) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -175,8 +192,14 @@ object BackupCodec {
 
     private fun unwrapDataKey(header: Header, password: CharArray, recovery: CharArray): ByteArray? {
         for ((type, chars) in listOf("password" to password, "recovery" to recovery)) {
+            if (chars.isEmpty()) continue
             for (slot in header.keys.filter { it.type == type }) {
-                val kek = deriveKey(chars, b64(slot.salt), header.iterations)
+                // Android's PBKDF2 throws IllegalArgumentException for inputs the JVM accepts; treat as "wrong secret".
+                val kek = try {
+                    deriveKey(chars, b64(slot.salt), header.iterations)
+                } catch (e: Exception) {
+                    throw BackupError.WrongSecret
+                }
                 try {
                     return gcm(Cipher.DECRYPT_MODE, kek, b64(slot.iv), null).doFinal(b64(slot.wrapped))
                 } catch (e: GeneralSecurityException) {

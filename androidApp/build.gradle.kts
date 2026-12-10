@@ -22,6 +22,10 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets {
+        // One committed .hlbackup test vector shared with :shared's desktop tests (no copy to drift).
+        getByName("androidTest").assets.srcDir("../shared/testfixtures")
+    }
 }
 
 dependencies {

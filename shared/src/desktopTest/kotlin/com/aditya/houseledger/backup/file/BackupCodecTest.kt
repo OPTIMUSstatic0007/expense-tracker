@@ -101,10 +101,41 @@ class BackupCodecTest {
     }
 
     @Test
-    fun unknownFormatVersionIsNotABackup() {
+    fun newerFormatVersionIsReportedAsNewerApp() {
         val bytes = encode()
-        bytes[4] = 2 // rejected by the explicit version check
+        bytes[4] = 2
+        val e = assertDecodeFails<BackupError.NewerFormat>(bytes)
+        assertEquals(2, e.fileFormat)
+        bytes[4] = 0xFF.toByte()
+        assertEquals(255, assertDecodeFails<BackupError.NewerFormat>(bytes).fileFormat)
+    }
+
+    @Test
+    fun formatVersionZeroIsNotABackup() {
+        val bytes = encode()
+        bytes[4] = 0
         assertDecodeFails<BackupError.NotABackup>(bytes)
+    }
+
+    @Test
+    fun tooManyKeySlotsIsCorrupt() {
+        val bytes = encode()
+        val headerLen = java.nio.ByteBuffer.wrap(bytes, 5, 4).int
+        val header = String(bytes, 9, headerLen, Charsets.UTF_8)
+        val slots = Regex("\\{\"type\":[^}]*\\}").findAll(header).map { it.value }.toList()
+        assertEquals(2, slots.size)
+        val bigger = header.replace(slots.last(), (slots + slots + slots).joinToString(","))
+            .let { it.substring(0, it.indexOf("\"keys\":[") + 8) + (slots + slots + slots.take(1)).joinToString(",") + "]}" }
+        val hb = bigger.encodeToByteArray()
+        val out = bytes.copyOfRange(0, 5) + java.nio.ByteBuffer.allocate(4).putInt(hb.size).array() + hb + bytes.copyOfRange(9 + headerLen, bytes.size)
+        assertDecodeFails<BackupError.Corrupt>(out)
+    }
+
+    @Test
+    fun emptySecretIsWrongSecret() {
+        val bytes = encode()
+        assertDecodeFails<BackupError.WrongSecret>(bytes, "")
+        assertDecodeFails<BackupError.WrongSecret>(bytes, "---- ----") // normalizes to an empty recovery key
     }
 
     @Test
