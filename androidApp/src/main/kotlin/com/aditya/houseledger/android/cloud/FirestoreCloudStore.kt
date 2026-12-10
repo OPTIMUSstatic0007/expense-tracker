@@ -65,13 +65,19 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
             .get().await()
             .documents.map { FirestoreJson.fromSnapshot(it) }
 
+    /**
+     * Only a trigger: syncOnce does the incremental pull. So each collection listens to its newest doc only (any write
+     * stamps a fresh `updatedAt` and becomes the newest). A whole-collection listener would be re-read in full every
+     * time it re-attaches after 30 minutes away, which on each app open could eat the daily read quota.
+     */
     override fun changes(hid: String): Flow<Unit> = callbackFlow {
         val regs = mutableListOf<ListenerRegistration>()
         regs += household(hid).addSnapshotListener(MetadataChanges.EXCLUDE) { _, err ->
             if (err == null) trySend(Unit) else close(err)
         }
         for (c in CloudCollection.entries) {
-            regs += collection(hid, c).addSnapshotListener(MetadataChanges.EXCLUDE) { _, err ->
+            val newest = collection(hid, c).orderBy("updatedAt", Query.Direction.DESCENDING).limit(1)
+            regs += newest.addSnapshotListener(MetadataChanges.EXCLUDE) { _, err ->
                 if (err == null) trySend(Unit) else close(err)
             }
         }

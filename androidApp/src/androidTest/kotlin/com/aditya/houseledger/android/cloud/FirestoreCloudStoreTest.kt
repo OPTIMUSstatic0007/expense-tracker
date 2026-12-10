@@ -130,6 +130,25 @@ class FirestoreCloudStoreTest {
     }
 
     @Test
+    fun changesEmitsWhenAnOlderDocIsEdited() = runBlocking {
+        // The listener watches only the newest doc per collection; editing an older doc makes it the newest.
+        store.push(hid, CloudCollection.WALLETS, "old", wallet("Old", 1)) { false }
+        Thread.sleep(20)
+        store.push(hid, CloudCollection.WALLETS, "new", wallet("New", 2)) { false }
+        val events = Channel<Unit>(Channel.UNLIMITED)
+        val job = store.changes(hid).onEach { events.trySend(Unit) }.launchIn(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
+        try {
+            withTimeout(15_000) { events.receive() } // initial snapshot
+            kotlinx.coroutines.delay(1_000)
+            while (events.tryReceive().isSuccess) { /* drain initial emissions */ }
+            store.push(hid, CloudCollection.WALLETS, "old", wallet("Old edited", 3)) { false }
+            withTimeout(15_000) { events.receive() }
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
     fun changesFailsWhenListenerDenied() = runBlocking {
         val foreign = "h-${UUID.randomUUID()}" // not a household this user belongs to; rules deny the listeners
         val err = withTimeout(15_000) {
