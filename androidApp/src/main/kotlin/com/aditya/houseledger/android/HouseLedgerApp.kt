@@ -8,7 +8,9 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.aditya.houseledger.android.di.appModule
+import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
+import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.session.SessionStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,22 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             get<SessionStarter>().start(appScope)
         } catch (e: Throwable) {
             Log.e(DailyMaintenanceWorker.TAG, "Session start failed", e)
+        }
+        startSyncTriggers()
+    }
+
+    /**
+     * Periodic sync, one sync as soon as the network allows (through WorkManager, whose worker waits for the session
+     * to be restored), and the foreground listener.
+     */
+    private fun startSyncTriggers() {
+        try {
+            val scheduler = get<SyncScheduler>()
+            scheduler.schedulePeriodic()
+            scheduler.requestSoon()
+            get<ForegroundSync>().start(appScope)
+        } catch (e: Throwable) {
+            Log.e(DailyMaintenanceWorker.TAG, "Could not start sync triggers", e)
         }
     }
 

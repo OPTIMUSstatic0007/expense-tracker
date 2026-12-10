@@ -4,7 +4,11 @@ import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.cloud.FirestoreCloudStore
 import com.aditya.houseledger.android.session.AndroidSessionOpener
+import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
+import com.aditya.houseledger.android.work.SyncScheduler
+import com.aditya.houseledger.android.work.SyncWorker
+import androidx.work.WorkManager
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
 import com.aditya.houseledger.core.SystemClock
@@ -60,5 +64,9 @@ val appModule = module {
         )
     }
 
+    single { SyncScheduler(WorkManager.getInstance(androidContext())) }
+    single { ForegroundSync(get(), get(), get()) }
+
     workerOf(::DailyMaintenanceWorker)
+    workerOf(::SyncWorker)
 }

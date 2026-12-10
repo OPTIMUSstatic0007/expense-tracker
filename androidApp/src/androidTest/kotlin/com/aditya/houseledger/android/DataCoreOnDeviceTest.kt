@@ -109,6 +109,11 @@ class DataCoreOnDeviceTest {
         }
     }
 
+    private val noUser = object : com.aditya.houseledger.session.AuthGateway {
+        override val user = kotlinx.coroutines.flow.MutableStateFlow<SignedInUser?>(null)
+        override suspend fun signOut() = Unit
+    }
+
     @Test
     fun maintenanceWorkerSucceeds() = runBlocking {
         repoWithOneExpense()
@@ -116,7 +121,7 @@ class DataCoreOnDeviceTest {
         val worker = TestListenableWorkerBuilder<DailyMaintenanceWorker>(context)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
-                    DailyMaintenanceWorker(appContext, workerParameters, sessions)
+                    DailyMaintenanceWorker(appContext, workerParameters, sessions, noUser)
             })
             .build()
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
