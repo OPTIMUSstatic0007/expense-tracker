@@ -165,7 +165,7 @@ async function seedInvite(code, extra = {}) {
   });
 }
 const joinUpdate = (uid, role, code, extraMembers = {}) => ({
-  [`members.${uid}`]: member('New', role), joinCode: code,
+  [`members.${uid}`]: { ...member('New', role), ...(code ? { joinCode: code } : {}) },
   ...Object.fromEntries(Object.entries(extraMembers).map(([k, v]) => [`members.${k}`, v])),
 });
 
@@ -198,6 +198,38 @@ test('joinWithInviteForOtherHouseholdDenied', async () => {
 
 test('joinWithoutCodeDenied', async () => {
   await assertFails(updateDoc(doc(dbOf(NEWBIE), 'households', HID), { [`members.${NEWBIE}`]: member('N', 'MEMBER') }));
+});
+
+test('joinWithStaleHouseholdJoinCodeDenied', async () => {
+  await seedInvite('code1');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'households', HID), household({ joinCode: 'code1' }));
+  });
+  await assertFails(updateDoc(doc(dbOf(NEWBIE), 'households', HID), joinUpdate(NEWBIE, 'MEMBER', null)));
+});
+
+test('topLevelJoinCodeWriteDenied', async () => {
+  await seedInvite('code1');
+  await assertFails(updateDoc(doc(dbOf(NEWBIE), 'households', HID), { ...joinUpdate(NEWBIE, 'MEMBER', 'code1'), joinCode: 'code1' }));
+  await assertFails(updateDoc(doc(dbOf(OWNER), 'households', HID), { joinCode: 'code1' }));
+  await assertFails(setDoc(doc(dbOf('creator1'), 'households', 'new1'), {
+    name: 'Mine', ownerUid: 'creator1', createdAt: 1, joinCode: 'x', members: { creator1: member('C', 'OWNER') },
+  }));
+});
+
+// ---- synced row shape ----
+const rowDenied = async (fields) => assertFails(setDoc(doc(dbOf(MEMBER), 'households', HID, 'entries', 'r1'), fields));
+const without = (k) => { const f = entryFields({ editedBy: MEMBER }); delete f[k]; return f; };
+
+test('rowMissingEditedAtDenied', () => rowDenied(without('editedAt')));
+test('rowMissingDeletedAtDenied', () => rowDenied(without('deletedAt')));
+test('rowStringDeletedAtDenied', () => rowDenied(entryFields({ editedBy: MEMBER, deletedAt: 'x' })));
+test('rowSchemaZeroDenied', () => rowDenied(entryFields({ editedBy: MEMBER, schema: 0 })));
+test('rowDeletedAtNullAndIntAllowed', async () => {
+  const db = dbOf(MEMBER);
+  await assertSucceeds(setDoc(doc(db, 'households', HID, 'entries', 'r1'), entryFields({ editedBy: MEMBER, deletedAt: null })));
+  await assertSucceeds(setDoc(doc(db, 'households', HID, 'entries', 'r2'), entryFields({ editedBy: MEMBER, deletedAt: 1700000000000 })));
+  await assertSucceeds(setDoc(doc(db, 'households', HID, 'entries', 'r3'), entryFields({ editedBy: MEMBER, schema: 2 })));
 });
 
 // ---- invites ----

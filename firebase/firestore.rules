@@ -36,27 +36,33 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid in resource.data.members.keys();
 
       allow create: if signedIn()
+        && !('joinCode' in request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.members.keys().hasOnly([request.auth.uid])
         && request.resource.data.members.keys().hasAll([request.auth.uid])
         && request.resource.data.members[request.auth.uid].role == 'OWNER';
 
       allow update: if signedIn()
+        && !('joinCode' in request.resource.data)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && (
           // a member edits anything but members; the owner may also change members
           (request.auth.uid in resource.data.members.keys()
             && (request.resource.data.members == resource.data.members
                 || request.auth.uid == resource.data.ownerUid))
-          // join: the only members change adds yourself as MEMBER, backed by a live invite for this household
+          // join: the only members change adds yourself as MEMBER; the invite code lives inside your own new member entry (a household-level code would go stale and allow invite-less joins)
           || (!(request.auth.uid in resource.data.members.keys())
             && request.resource.data.members.diff(resource.data.members).affectedKeys()
                 == [request.auth.uid].toSet()
+            && request.resource.data.members[request.auth.uid].keys().hasOnly(
+                ['name', 'colour', 'role', 'joinedAt', 'joinCode'])
+            && request.resource.data.members[request.auth.uid].keys().hasAll(
+                ['name', 'colour', 'role', 'joinedAt', 'joinCode'])
             && request.resource.data.members[request.auth.uid].role == 'MEMBER'
-            && request.resource.data.joinCode is string
-            && exists(/databases/$(database)/documents/invites/$(request.resource.data.joinCode))
-            && get(/databases/$(database)/documents/invites/$(request.resource.data.joinCode)).data.hid == hid
-            && get(/databases/$(database)/documents/invites/$(request.resource.data.joinCode)).data.expiresAt
+            && request.resource.data.members[request.auth.uid].joinCode is string
+            && exists(/databases/$(database)/documents/invites/$(request.resource.data.members[request.auth.uid].joinCode))
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.members[request.auth.uid].joinCode)).data.hid == hid
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.members[request.auth.uid].joinCode)).data.expiresAt
                 > request.time)
         );
 
@@ -69,7 +75,11 @@ service cloud.firestore {
           && collection in ['entries', 'wallets', 'categories', 'tags', 'budgets', 'recurring']
           && request.resource.data.editedBy in get(householdPath(hid)).data.members.keys()
           && request.resource.data.updatedAt == request.time
-          && request.resource.data.schema is int;
+          && request.resource.data.editedAt is int
+          && 'deletedAt' in request.resource.data
+          && (request.resource.data.deletedAt == null || request.resource.data.deletedAt is int)
+          && request.resource.data.schema is int
+          && request.resource.data.schema >= 1;
         // no deletes: soft delete via deletedAt only
       }
     }
