@@ -11,6 +11,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.backup.points.PointKind
 import com.aditya.houseledger.backup.points.RestorePointManager
+import com.aditya.houseledger.android.cloud.UnconfiguredCloudStore
 import com.aditya.houseledger.core.SystemClock
 import com.aditya.houseledger.core.UuidGenerator
 import com.aditya.houseledger.data.DatabaseFactory
@@ -54,6 +55,7 @@ class DataCoreOnDeviceTest {
                 LedgerRepository(db),
                 RestorePointManager(db, factory, pointsDir.path, SystemClock, UuidGenerator, TimeZone.currentSystemDefault()),
                 HouseholdBootstrap(db, SystemClock, UuidGenerator), SystemClock, UuidGenerator,
+                UnconfiguredCloudStore(),
             )
         }
         session = sessions.signIn(SignedInUser("ondevice-test", "Tester", null))

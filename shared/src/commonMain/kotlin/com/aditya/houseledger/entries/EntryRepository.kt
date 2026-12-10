@@ -125,6 +125,30 @@ class EntryRepository(
         }
     }
 
+    /**
+     * Stores [remote] as the clean local row. A differing local row (content or tags, ignoring the sync flags)
+     * is copied to history as REMOTE_OVERWRITE first; an identical one only has its flags refreshed.
+     */
+    suspend fun applyRemote(remote: EntryEntity, tagIds: List<String>) {
+        val now = clock.nowMs()
+        val incoming = remote.copy(sync = remote.sync.copy(dirty = false))
+        val wantedTags = tagIds.distinct().sorted()
+        db.writeTx {
+            val previous = entries.getById(incoming.id)
+            val localTags = entryTags.getByEntry(incoming.id).map { it.tagId }.sorted()
+            val sameContent = previous != null && localTags == wantedTags &&
+                previous.ignoringSyncFlags() == incoming.ignoringSyncFlags()
+            if (previous != null && sameContent && !previous.sync.dirty &&
+                previous.sync.serverUpdatedAt == incoming.sync.serverUpdatedAt
+            ) {
+                return@writeTx
+            }
+            if (previous != null && !sameContent) record(previous, HistoryReason.REMOTE_OVERWRITE, now)
+            entries.upsert(incoming)
+            if (!sameContent) replaceTags(incoming.id, wantedTags)
+        }
+    }
+
     /** Records [snapshot] in entry_history under [reason] without touching the entry itself (e.g. an import clash). */
     suspend fun recordHistory(entryId: String, reason: HistoryReason, snapshot: EntryEntity) {
         require(entryId == snapshot.id) { "History snapshot belongs to a different entry" }
@@ -160,6 +184,8 @@ class EntryRepository(
             )
         }
     }
+
+    private fun EntryEntity.ignoringSyncFlags() = copy(sync = sync.copy(dirty = false, serverUpdatedAt = null))
 
     private suspend fun record(previous: EntryEntity, reason: HistoryReason, now: Long) {
         history.insert(

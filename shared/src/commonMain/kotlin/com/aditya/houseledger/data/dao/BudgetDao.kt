@@ -15,4 +15,10 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets") fun observeAll(): Flow<List<BudgetEntity>>
     @Query("SELECT * FROM budgets") suspend fun getAll(): List<BudgetEntity>
 
+    @Query("SELECT * FROM budgets WHERE dirty = 1") suspend fun getDirty(): List<BudgetEntity>
+    @Query("SELECT COUNT(*) FROM budgets WHERE dirty = 1") fun observeDirtyCount(): Flow<Int>
+
+    /** Clears dirty only if the row is still the version that was pushed; returns 0 when it was edited meanwhile. */
+    @Query("UPDATE budgets SET dirty = 0, serverUpdatedAt = :serverUpdatedAt WHERE id = :id AND editedAt = :editedAt")
+    suspend fun markClean(id: String, editedAt: Long, serverUpdatedAt: Long): Int
 }

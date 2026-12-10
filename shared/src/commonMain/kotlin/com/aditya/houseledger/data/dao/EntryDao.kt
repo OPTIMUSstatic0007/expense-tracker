@@ -22,4 +22,11 @@ interface EntryDao {
             "AND (:toDate IS NULL OR occurredDate <= :toDate) ORDER BY occurredDate, occurredAt, id",
     )
     suspend fun getAliveBetween(fromDate: String?, toDate: String?): List<EntryEntity>
+
+    @Query("SELECT * FROM entries WHERE dirty = 1") suspend fun getDirty(): List<EntryEntity>
+    @Query("SELECT COUNT(*) FROM entries WHERE dirty = 1") fun observeDirtyCount(): Flow<Int>
+
+    /** Clears dirty only if the row is still the version that was pushed; returns 0 when it was edited meanwhile. */
+    @Query("UPDATE entries SET dirty = 0, serverUpdatedAt = :serverUpdatedAt WHERE id = :id AND editedAt = :editedAt")
+    suspend fun markClean(id: String, editedAt: Long, serverUpdatedAt: Long): Int
 }

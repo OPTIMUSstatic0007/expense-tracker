@@ -7,6 +7,11 @@ import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.sync.CloudStore
+import com.aditya.houseledger.sync.SyncEngine
+import com.aditya.houseledger.sync.SyncStatus
+import com.aditya.houseledger.sync.observeSyncStatus
+import kotlinx.coroutines.flow.Flow
 
 /** Everything bound to one signed-in account. Closing it closes the database and deletes nothing. */
 class AccountSession(
@@ -18,7 +23,11 @@ class AccountSession(
     val bootstrap: HouseholdBootstrap,
     val clock: Clock,
     val ids: IdGenerator,
+    cloud: CloudStore,
 ) : AutoCloseable {
+    val engine = SyncEngine(db, cloud, entries, clock) { db.householdDao().firstId() ?: error("no household yet") }
+    val syncStatus: Flow<SyncStatus> = observeSyncStatus(db)
+
     override fun close() {
         db.close()
     }

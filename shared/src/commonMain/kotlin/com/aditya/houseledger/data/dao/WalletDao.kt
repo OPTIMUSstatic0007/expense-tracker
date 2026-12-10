@@ -20,4 +20,10 @@ interface WalletDao {
     suspend fun firstOfKind(kind: WalletKind): WalletEntity?
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM wallets") suspend fun maxSortOrder(): Int
 
+    @Query("SELECT * FROM wallets WHERE dirty = 1") suspend fun getDirty(): List<WalletEntity>
+    @Query("SELECT COUNT(*) FROM wallets WHERE dirty = 1") fun observeDirtyCount(): Flow<Int>
+
+    /** Clears dirty only if the row is still the version that was pushed; returns 0 when it was edited meanwhile. */
+    @Query("UPDATE wallets SET dirty = 0, serverUpdatedAt = :serverUpdatedAt WHERE id = :id AND editedAt = :editedAt")
+    suspend fun markClean(id: String, editedAt: Long, serverUpdatedAt: Long): Int
 }

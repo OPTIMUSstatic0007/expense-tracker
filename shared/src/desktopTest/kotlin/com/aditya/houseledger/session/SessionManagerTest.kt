@@ -8,6 +8,7 @@ import com.aditya.houseledger.entries.EntryDraft
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.SeqIds
 import com.aditya.houseledger.testing.fixtureZone
@@ -29,6 +30,7 @@ class SessionManagerTest {
 
     private var opens = 0
     private val clock = FixedClock(noonIst("2026-12-10"))
+    private val cloud = FakeCloudStore { clock.now }
 
     private fun manager(): SessionManager {
         val dir = tmp.root
@@ -46,7 +48,7 @@ class SessionManagerTest {
                     db, clock, ids, user,
                     { db.householdDao().firstId() ?: error("no household yet") }, fixtureZone,
                 ),
-                LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids,
+                LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids, cloud,
             )
         }
     }

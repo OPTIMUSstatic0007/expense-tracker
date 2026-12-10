@@ -13,6 +13,7 @@ import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.SignedInUser
+import com.aditya.houseledger.sync.CloudStore
 import kotlinx.datetime.TimeZone
 import java.io.File
 
@@ -22,6 +23,7 @@ class AndroidSessionOpener(
     private val factory: DatabaseFactory,
     private val clock: Clock,
     private val ids: IdGenerator,
+    private val cloud: CloudStore,
 ) {
     suspend fun open(user: SignedInUser): AccountSession {
         val fileName = "houseledger-${user.uid}.db"
@@ -42,7 +44,7 @@ class AndroidSessionOpener(
             zone = TimeZone.currentSystemDefault(),
         )
         return AccountSession(
-            user, db, entries, LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids,
+            user, db, entries, LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids, cloud,
         )
     }
 }
