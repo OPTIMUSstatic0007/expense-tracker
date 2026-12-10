@@ -8,7 +8,8 @@ import com.aditya.houseledger.backup.snapshot.BackupSnapshot
 import com.aditya.houseledger.backup.snapshot.SnapshotExporter
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.data.DatabaseFactory
-import com.aditya.houseledger.data.EntryKind
+import com.aditya.houseledger.data.*
+import com.aditya.houseledger.data.entities.*
 import com.aditya.houseledger.data.HistoryReason
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.entries.EntryDraft
@@ -222,5 +223,113 @@ class RestoreEngineTest {
         } finally {
             fresh.close()
         }
+    }
+
+    // ---- Non-entry tables: one table-driven scenario per synced table. ----
+
+    private class Table<T>(
+        val name: String,
+        val make: (id: String, label: String, sync: SyncMeta) -> T,
+        val id: (T) -> String,
+        val label: (T) -> String,
+        val sync: (T) -> SyncMeta,
+        val localAll: suspend (HouseLedgerDatabase) -> List<T>,
+        val write: suspend (HouseLedgerDatabase, T) -> Unit,
+        val inSnapshot: (BackupSnapshot, List<T>) -> BackupSnapshot,
+    )
+
+    private fun tables(h: String): List<Table<*>> = listOf(
+        Table("wallets",
+            { i, l, s -> WalletEntity(i, h, l, WalletKind.CASH, 0, 1, false, s) },
+            { it.id }, { it.name }, { it.sync }, { it.walletDao().getAll() }, { d, r -> d.walletDao().upsert(r) },
+            { sn, rows -> sn.copy(wallets = rows) }),
+        Table("categories",
+            { i, l, s -> CategoryEntity(i, h, l, "x", CategoryKind.EXPENSE, 1, false, s) },
+            { it.id }, { it.name }, { it.sync }, { it.categoryDao().getAll() }, { d, r -> d.categoryDao().upsert(r) },
+            { sn, rows -> sn.copy(categories = rows) }),
+        Table("tags",
+            { i, l, s -> TagEntity(i, h, l, s) },
+            { it.id }, { it.name }, { it.sync }, { it.tagDao().getAll() }, { d, r -> d.tagDao().upsert(r) },
+            { sn, rows -> sn.copy(tags = rows) }),
+        Table("budgets",
+            { i, l, s -> BudgetEntity(i, h, "cat", 1_000_00, l, s) },
+            { it.id }, { it.startMonth }, { it.sync }, { it.budgetDao().getAll() }, { d, r -> d.budgetDao().upsert(r) },
+            { sn, rows -> sn.copy(budgets = rows) }),
+        Table("recurring_rules",
+            { i, l, s ->
+                RecurringRuleEntity(i, h, EntryKind.EXPENSE, 1_00, "w", null, null, "", l, RecurringFrequency.MONTHLY,
+                    1, null, RecurringMode.ASK, "2026-12-01", true, s)
+            },
+            { it.id }, { it.note }, { it.sync }, { it.recurringRuleDao().getAll() }, { d, r -> d.recurringRuleDao().upsert(r) },
+            { sn, rows -> sn.copy(recurringRules = rows) }),
+    )
+
+    private fun meta(editedAt: Long, deletedAt: Long? = null) =
+        SyncMeta(editedAt = editedAt, editedBy = "someone", deletedAt = deletedAt, dirty = false, serverUpdatedAt = 77)
+
+    /** Local: tomb (deleted), newer (edited 100), older (edited 300), gone (alive, not in backup). Backup: missing, tomb, newer, older. */
+    private suspend fun <T> runTable(t: Table<T>, mode: RestoreMode) {
+        ids = seedLedger(db, clock)
+        val full = snapshot()
+        val localRows = listOf(
+            t.make("tomb", "local", meta(100, deletedAt = 150)),
+            t.make("newer", "local", meta(100)),
+            t.make("older", "local", meta(300)),
+            t.make("gone", "local", meta(100)),
+        )
+        localRows.forEach { t.write(db, it) }
+        val backupRows = listOf(
+            t.make("missing", "backup", meta(50)),
+            t.make("tomb", "backup", meta(60)),
+            t.make("newer", "backup", meta(200)),
+            t.make("older", "backup", meta(200)),
+        )
+        clock.now = base + 2 * hour
+        engine().apply(t.inSnapshot(full, backupRows), mode)
+
+        val after = t.localAll(db).associateBy(t.id)
+        fun stamped(id: String, label: String) {
+            val r = after.getValue(id)
+            val where = "${t.name}/$id"
+            assertEquals(label, t.label(r), where)
+            assertEquals(clock.now, t.sync(r).editedAt, where)
+            assertEquals(fixtureUser.uid, t.sync(r).editedBy, where)
+            assertTrue(t.sync(r).dirty, where)
+        }
+        stamped("missing", "backup")
+        assertNull(t.sync(after.getValue("missing")).deletedAt)
+        stamped("tomb", "backup")
+        assertNull(t.sync(after.getValue("tomb")).deletedAt, "tombstone revived")
+        stamped("newer", "backup")
+        assertEquals(77L, t.sync(after.getValue("newer")).serverUpdatedAt, "serverUpdatedAt kept from local")
+        // Older backup: row untouched.
+        assertEquals(t.make("older", "local", meta(300)), after.getValue("older"), "${t.name}/older")
+        val gone = after.getValue("gone")
+        if (mode == RestoreMode.MERGE) {
+            assertEquals(t.make("gone", "local", meta(100)), gone, "${t.name}/gone untouched in MERGE")
+        } else {
+            stamped("gone", "local")
+            assertEquals(clock.now, t.sync(gone).deletedAt, "${t.name}/gone soft-deleted")
+            // Rows are never hard-deleted.
+            assertTrue(after.containsKey("gone"))
+            assertEquals(t.make("older", "local", meta(300)), after.getValue("older"), "alive row in backup is not deleted")
+        }
+    }
+
+    @Test
+    fun mergeAppliesRulesToEveryNonEntryTable() = runBlocking {
+        tables("h").forEach { t -> tearDownAndReset(); runTable(t, RestoreMode.MERGE) }
+    }
+
+    @Test
+    fun replaceSoftDeletesMissingRowsInEveryNonEntryTable() = runBlocking {
+        tables("h").forEach { t -> tearDownAndReset(); runTable(t, RestoreMode.REPLACE) }
+    }
+
+    /** Fresh database and clock for each table so scenarios cannot leak into each other. */
+    private fun tearDownAndReset() {
+        tearDown()
+        clock.now = base
+        setUp()
     }
 }
