@@ -1,0 +1,73 @@
+package com.aditya.houseledger.session
+
+import com.aditya.houseledger.onboarding.HouseholdOnboarding
+import com.aditya.houseledger.onboarding.LegacyImportFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+private val SAFE_UID = Regex("^[A-Za-z0-9_-]{1,128}$")
+
+/** A uid ends up in file names (`houseledger-<uid>.db`, `restore_points/<uid>`), so only plain characters are allowed. */
+fun isSafeUid(uid: String): Boolean = SAFE_UID.matches(uid)
+
+/**
+ * Turns the auth state into an account session: open it, onboard the household, sync, run the one-time legacy
+ * import, sync again. Each distinct uid is processed once, one after another. A failing step is recorded in
+ * [lastError] and never signs the user out or closes the session. [lastError] is cleared when a new user starts
+ * processing, and again when a full run finishes cleanly.
+ */
+class SessionStarter(
+    private val auth: AuthGateway,
+    private val sessions: SessionManager,
+    private val onboarding: (AccountSession) -> HouseholdOnboarding,
+    private val importFlow: (AccountSession) -> LegacyImportFlow,
+) {
+    private val error = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = error.asStateFlow()
+
+    fun start(scope: CoroutineScope) {
+        scope.launch {
+            // A plain sequential collect: a run is never cancelled half way by the next emission.
+            auth.user.distinctUntilChanged { old, new -> old?.uid == new?.uid }.collect { user ->
+                if (user == null) signOut() else process(user)
+            }
+        }
+    }
+
+    private suspend fun signOut() {
+        try {
+            sessions.signOut()
+            error.value = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error.value = "Sign-out cleanup failed: ${e.message ?: e::class.simpleName}"
+        }
+    }
+
+    private suspend fun process(user: SignedInUser) {
+        error.value = null
+        if (!isSafeUid(user.uid)) {
+            // Never leave another account's session open under a different identity.
+            runCatching { sessions.signOut() }
+            error.value = "Refusing to open an account with an unsafe id"
+            return
+        }
+        try {
+            val session = sessions.signIn(user)
+            onboarding(session).resolve(user)
+            session.engine.syncOnce()
+            importFlow(session).runIfFirstTime(user)
+            session.engine.syncOnce()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error.value = "${e::class.simpleName}: ${e.message ?: "failed"}"
+        }
+    }
+}

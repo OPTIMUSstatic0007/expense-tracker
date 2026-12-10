@@ -9,12 +9,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.aditya.houseledger.android.di.appModule
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
-import com.aditya.houseledger.session.SessionManager
-import com.aditya.houseledger.session.SignedInUser
+import com.aditya.houseledger.session.SessionStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.factory.KoinWorkerFactory
@@ -27,6 +25,8 @@ class HouseLedgerApp : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(KoinWorkerFactory()).build()
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         startKoin {
@@ -34,15 +34,11 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             modules(appModule)
         }
         scheduleDailyMaintenance()
-        // Opening the database is off the main thread. Never crash app start.
-        // Until the sign-in screen lands, the app signs in as the local placeholder account.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                val session = get<SessionManager>().signIn(SignedInUser("local", "Me", null))
-                session.points.createDailyIfMissing()
-            } catch (e: Throwable) {
-                Log.e(DailyMaintenanceWorker.TAG, "Daily restore point at app start failed", e)
-            }
+        // The session opens off the main thread once Firebase reports a signed-in user; no user means no session.
+        try {
+            get<SessionStarter>().start(appScope)
+        } catch (e: Throwable) {
+            Log.e(DailyMaintenanceWorker.TAG, "Session start failed", e)
         }
     }
 

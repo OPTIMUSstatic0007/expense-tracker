@@ -1,0 +1,152 @@
+package com.aditya.houseledger.session
+
+import com.aditya.houseledger.legacy.LEGACY_FIRST_IMPORT_KEY
+import com.aditya.houseledger.legacy.LegacyImporter
+import com.aditya.houseledger.legacy.LegacyTransaction
+import com.aditya.houseledger.onboarding.HouseholdOnboarding
+import com.aditya.houseledger.onboarding.LegacyImportFlow
+import com.aditya.houseledger.sync.CloudStore
+import com.aditya.houseledger.sync.FakeCloudStore
+import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.SeqIds
+import com.aditya.houseledger.testing.fixtureZone
+import com.aditya.houseledger.testing.noonIst
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class FakeAuth : AuthGateway {
+    val state = MutableStateFlow<SignedInUser?>(null)
+    override val user: StateFlow<SignedInUser?> = state
+    override suspend fun signOut() { state.value = null }
+}
+
+class SessionStartTest {
+    private val dir: File = Files.createTempDirectory("session-start").toFile()
+    private val clock = FixedClock(noonIst("2026-12-10"))
+    private val fake = FakeCloudStore { clock.now }
+    private val auth = FakeAuth()
+    private val job = Job()
+    private val scope = CoroutineScope(job + Dispatchers.Default)
+    private val a = SignedInUser("uA", "Asha", "a@example.com")
+    private val b = SignedInUser("uB", "Bala", null)
+    private var cloud: CloudStore = fake
+
+    @AfterTest fun tearDown() {
+        job.cancel()
+        runBlocking { sessions.signOut() }
+        dir.deleteRecursively()
+    }
+
+    private val sessions = testSessionManager(dir, clock, fake)
+
+    private fun starter(cloudStore: CloudStore = cloud) = SessionStarter(
+        auth, sessions,
+        onboarding = { s -> HouseholdOnboarding(s.db, cloudStore, s.bootstrap, clock) },
+        importFlow = { s ->
+            LegacyImportFlow(cloudStore, {
+                val hid = runBlocking { s.db.householdDao().firstId()!! }
+                LegacyImporter(s.db, s.entries, s.bootstrap, s.points, hid, s.user.uid, fixtureZone, clock, SeqIds("imp"), s.user)
+            }, s.db)
+        },
+    ).also { it.start(scope) }
+
+    private suspend fun await(what: String, cond: suspend () -> Boolean) {
+        withTimeout(15_000) { while (!cond()) delay(20) }
+    }
+
+    private fun legacyTx(id: String) = LegacyTransaction(id, 100.0, "Debit", "Groceries", "", noonIst("2026-11-02"), noonIst("2026-11-02"), false)
+
+    @Test
+    fun signInOpensSessionOnboardsSyncsAndImportsOnce(): Unit = runBlocking {
+        fake.legacy["uA"] = listOf(legacyTx("t1"), legacyTx("t2"))
+        starter()
+        auth.state.value = a
+        await("imported") { sessions.current.value?.db?.syncStateDao()?.getByKey(LEGACY_FIRST_IMPORT_KEY) != null }
+        val s = assertNotNull(sessions.current.value)
+        assertEquals("uA", s.user.uid)
+        val hid = s.db.householdDao().firstId()!!
+        assertNotNull(fake.readHousehold(hid))
+        assertEquals("uA", s.db.entryDao().getById("t1")!!.createdBy)
+        // The second sync pushes the imported rows.
+        await("pushed") { fake.writes.map { it.id }.containsAll(listOf("t1", "t2")) }
+        val writesAfterFirst = fake.writes.size
+        assertTrue(writesAfterFirst > 0)
+
+        // Process restart: same user emitted again, the import must not run twice.
+        auth.state.value = null
+        await("closed") { sessions.current.value == null }
+        auth.state.value = a
+        await("reopened") { sessions.current.value != null }
+        delay(300)
+        val again = sessions.current.value!!
+        assertEquals(2, again.db.entryDao().getAll().count { it.id.startsWith("t") })
+        assertEquals(writesAfterFirst, fake.writes.size)
+    }
+
+    @Test
+    fun signOutClosesSessionKeepsFile(): Unit = runBlocking {
+        starter()
+        auth.state.value = a
+        await("open") { sessions.current.value != null }
+        auth.state.value = null
+        await("closed") { sessions.current.value == null }
+        assertTrue(File(dir, "houseledger-uA.db").exists())
+    }
+
+    @Test
+    fun switchingUserSwitchesSessions(): Unit = runBlocking {
+        starter()
+        auth.state.value = a
+        await("A") { sessions.current.value?.user?.uid == "uA" }
+        auth.state.value = b
+        await("B") { sessions.current.value?.user?.uid == "uB" && sessions.current.value?.db?.householdDao()?.firstId() != null }
+        assertTrue(File(dir, "houseledger-uA.db").exists())
+    }
+
+    @Test
+    fun onboardingFailureKeepsUserSignedInAndRecordsError(): Unit = runBlocking {
+        fake.offline = true
+        val st = starter()
+        auth.state.value = a
+        await("error") { st.lastError.value != null }
+        assertEquals("uA", sessions.current.value?.user?.uid)
+        assertEquals("uA", auth.user.value?.uid)
+    }
+
+    @Test
+    fun unsafeUidIsRefused(): Unit = runBlocking {
+        val st = starter()
+        auth.state.value = SignedInUser("../evil", "X", null)
+        await("error") { st.lastError.value != null }
+        assertNull(sessions.current.value)
+        assertTrue(dir.listFiles()!!.none { it.name.contains("evil") })
+        // a later good user recovers and clears the error
+        auth.state.value = a
+        await("open") { sessions.current.value?.user?.uid == "uA" }
+        await("cleared") { st.lastError.value == null }
+    }
+
+    @Test
+    fun uidSafetyRule() {
+        assertTrue(isSafeUid("abcDEF123_-"))
+        assertTrue(!isSafeUid(""))
+        assertTrue(!isSafeUid("a/b"))
+        assertTrue(!isSafeUid("a.b"))
+        assertTrue(!isSafeUid("x".repeat(129)))
+        assertTrue(isSafeUid("x".repeat(128)))
+    }
+}
