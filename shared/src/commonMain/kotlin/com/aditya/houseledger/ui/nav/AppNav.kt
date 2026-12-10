@@ -18,9 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.runtime.getValue
@@ -49,11 +46,9 @@ import com.aditya.houseledger.ui.settings.MoreScreen
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun AppNav(session: AccountSession, modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
-    // Screen state holders live exactly as long as this signed-in session: signing out disposes AppNav, which clears
-    // them before the account's database closes.
-    val storeOwner = remember(session) { SessionStoreOwner() }
-    DisposableEffect(storeOwner) { onDispose { storeOwner.viewModelStore.clear() } }
+fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
+    // Screen view models belong to the session, not to this composition, so a rotation keeps them.
+    val storeOwner = remember(stores, session.user.uid) { stores.ownerFor(session.user.uid) }
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
     val tab = Tab.entries[tabIndex]
@@ -112,10 +107,6 @@ fun AppNav(session: AccountSession, modifier: Modifier = Modifier, debugContent:
             }
         }
     }
-}
-
-private class SessionStoreOwner : ViewModelStoreOwner {
-    override val viewModelStore = ViewModelStore()
 }
 
 @Composable

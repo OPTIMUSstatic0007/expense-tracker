@@ -42,6 +42,10 @@ private class TestLifecycle : androidx.lifecycle.LifecycleOwner {
     override val lifecycle = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).also { it.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
 }
 
+private class TestViewModelStoreOwner : androidx.lifecycle.ViewModelStoreOwner {
+    override val viewModelStore = androidx.lifecycle.ViewModelStore()
+}
+
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private class TestBackDispatcher : androidx.compose.ui.backhandler.BackGestureDispatcher() {
     fun back() {
@@ -58,6 +62,7 @@ private object FakePlatform : PlatformUi {
 class RootScreenTest {
     private val backDispatcher = TestBackDispatcher()
     private val lifecycleOwner = TestLifecycle()
+    private val hostOwner = TestViewModelStoreOwner()
     private val dir = Files.createTempDirectory("root-screen").toFile()
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val sessions: SessionManager = testSessionManager(dir, clock, FakeCloudStore { clock.now })
@@ -75,6 +80,7 @@ class RootScreenTest {
     @BeforeTest fun mainDispatcher() = kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Default)
 
     @AfterTest fun tearDown() {
+        hostOwner.viewModelStore.clear()
         kotlinx.coroutines.Dispatchers.resetMain()
         runBlocking { sessions.signOut() }
         dir.deleteRecursively()
@@ -91,6 +97,7 @@ class RootScreenTest {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.backhandler.LocalBackGestureDispatcher provides backDispatcher,
             androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycleOwner,
+            androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides hostOwner,
         ) {
             HouseLedgerTheme(ThemeMode.LIGHT, FakePlatform, systemDark = false) {
                 RootScreen(

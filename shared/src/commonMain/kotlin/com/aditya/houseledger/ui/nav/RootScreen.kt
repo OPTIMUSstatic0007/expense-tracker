@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -63,6 +65,10 @@ fun RootScreen(
     val phase by inputs.phase.collectAsState()
     val error by inputs.lastError.collectAsState()
     val session by inputs.session.collectAsState()
+    val stores = viewModel { SessionStores() }
+    val appVisible = user != null && phase is StartPhase.Open
+    // Sign-out (or a failed open) stops the screens' view models; rotation never gets here.
+    LaunchedEffect(appVisible) { if (!appVisible) stores.clear() }
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("root")) {
         val signedIn = user
@@ -86,7 +92,7 @@ fun RootScreen(
                 val s = setup
                 when {
                     s == null -> Opening()
-                    s.finished && open != null -> AppNav(open, debugContent = debugContent)
+                    s.finished && open != null -> AppNav(open, stores, debugContent = debugContent)
                     else -> OnboardingScreen(setup = s, error = error, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
                 }
             }

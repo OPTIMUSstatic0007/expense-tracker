@@ -1,0 +1,118 @@
+package com.aditya.houseledger.ui.nav
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.aditya.houseledger.platform.PlatformUi
+import com.aditya.houseledger.platform.ThemeMode
+import com.aditya.houseledger.session.SignedInUser
+import com.aditya.houseledger.session.testSessionManager
+import com.aditya.houseledger.sync.FakeCloudStore
+import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.noonIst
+import com.aditya.houseledger.testing.seedLedger
+import com.aditya.houseledger.ui.home.HomeViewModel
+import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+private class Host : ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+}
+
+private class Probe : ViewModel() {
+    var cleared = false
+    override fun onCleared() { cleared = true }
+}
+
+private object Quiet : PlatformUi {
+    override val reducedMotion = true
+    override fun dynamicLightAccent(): Color? = null
+}
+
+@OptIn(ExperimentalTestApi::class)
+class SessionStoresTest {
+    private val dir = Files.createTempDirectory("session-stores").toFile()
+    private val clock = FixedClock(noonIst("2026-12-10"))
+    private val sessions = testSessionManager(dir, clock, FakeCloudStore { clock.now })
+
+    @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Default)
+
+    @AfterTest fun tearDown() {
+        Dispatchers.resetMain()
+        runBlocking { sessions.signOut() }
+        dir.deleteRecursively()
+    }
+
+    private fun probe(owner: ViewModelStoreOwner): Probe =
+        ViewModelProvider.create(owner, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = Probe() as T
+        })["probe", Probe::class]
+
+    @Test fun storeSurvivesRecreationAndClearsOnOtherUidOrHostEnd() {
+        val host = Host()
+        val first = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = SessionStores() as T
+        })[SessionStores::class]
+        val vm = probe(first.ownerFor("A"))
+        // Rotation: the host store is untouched, so the same SessionStores comes back.
+        val again = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T = error("must be reused")
+        })[SessionStores::class]
+        assertSame(first, again)
+        assertSame(vm, probe(again.ownerFor("A")))
+        assertTrue(!vm.cleared)
+        val other = probe(again.ownerFor("B"))
+        assertTrue(vm.cleared)
+        assertNotSame(vm, other)
+        host.viewModelStore.clear()
+        assertTrue(other.cleared)
+    }
+
+    @Test fun homeViewModelSurvivesRotationButNotAnotherSession() = runComposeUiTest {
+        val a = runBlocking { sessions.signIn(SignedInUser("uA", "Asha", "a@example.com")) }
+        runBlocking { seedLedger(a.db, clock) }
+        val host = Host()
+        val stores = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = SessionStores() as T
+        })[SessionStores::class]
+        fun homeOf(uid: String) = ViewModelProvider.create(stores.ownerFor(uid), object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T = error("not created yet")
+        })["home-$uid", HomeViewModel::class]
+
+        // The "activity" content is built twice over the same host: the second build is the rotation.
+        val round = androidx.compose.runtime.mutableStateOf(0)
+        setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides host) {
+                HouseLedgerTheme(ThemeMode.LIGHT, Quiet, systemDark = false) {
+                    androidx.compose.runtime.key(round.value) { AppNav(a, stores) }
+                }
+            }
+        }
+        waitForIdle()
+        val before = homeOf("uA")
+        round.value = 1 // tear the composition down and rebuild it
+        waitForIdle()
+        assertSame(before, homeOf("uA"))
+        assertEquals(1, round.value)
+
+        stores.clear() // sign-out
+        assertTrue(runCatching { homeOf("uA") }.isFailure)
+    }
+}
