@@ -114,6 +114,12 @@ class EntryRepository(
         }
     }
 
+    /** Records [snapshot] in entry_history under [reason] without touching the entry itself (e.g. an import clash). */
+    suspend fun recordHistory(entryId: String, reason: HistoryReason, snapshot: EntryEntity) {
+        require(entryId == snapshot.id) { "History snapshot belongs to a different entry" }
+        record(snapshot, reason, clock.nowMs())
+    }
+
     fun observeRecentlyDeleted(): Flow<List<EntryEntity>> =
         entries.observeDeletedSince(clock.nowMs() - RECENTLY_DELETED_DAYS * DAY_MS)
 
