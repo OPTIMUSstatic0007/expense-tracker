@@ -43,6 +43,10 @@ interface CloudStore {
     fun changes(hid: String): Flow<Unit>
 
     suspend fun readHousehold(hid: String): RemoteHousehold?
+    /**
+     * Creates the household doc, or, when it exists already, merges these fields into it (members it does not name
+     * stay). Safe to repeat for the owner finishing an interrupted registration.
+     */
     suspend fun createHousehold(h: RemoteHousehold)
     suspend fun readUserProfile(uid: String): UserProfile?
     suspend fun writeUserProfile(p: UserProfile)

@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.JsonObject
 
+/** Non-push calls that [FakeCloudStore.failNextOp] can make fail once. */
+enum class FakeOp { READ_PROFILE, WRITE_PROFILE, CREATE_HOUSEHOLD, READ_HOUSEHOLD }
+
 /** One successful push, for assertions. */
 data class FakeWrite(val hid: String, val collection: CloudCollection, val id: String, val fields: JsonObject, val updatedAtMs: Long)
 
@@ -16,6 +19,7 @@ data class FakeWrite(val hid: String, val collection: CloudCollection, val id: S
 class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     private val docs = mutableMapOf<Triple<String, CloudCollection, String>, RemoteDoc>()
     private val failures = mutableMapOf<Pair<CloudCollection, String>, Throwable>()
+    private val opFailures = mutableMapOf<FakeOp, Throwable>()
     private val households = mutableMapOf<String, RemoteHousehold>()
     private val profiles = mutableMapOf<String, UserProfile>()
     private val changeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
@@ -37,6 +41,16 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
 
     fun failNext(collection: CloudCollection, id: String, error: Throwable) {
         failures[collection to id] = error
+    }
+
+    /** The next [op] call throws [error] (once), like a dropped connection or a rejected write. */
+    fun failNextOp(op: FakeOp, error: Throwable) {
+        opFailures[op] = error
+    }
+
+    private fun gate(op: FakeOp) {
+        if (offline) throw RuntimeException("offline")
+        opFailures.remove(op)?.let { throw it }
     }
 
     fun setRemote(hid: String, collection: CloudCollection, doc: RemoteDoc) {
@@ -78,20 +92,37 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     override fun changes(hid: String): Flow<Unit> = changeFlow.asSharedFlow()
 
     override suspend fun readHousehold(hid: String): RemoteHousehold? {
-        if (offline) throw RuntimeException("offline")
+        gate(FakeOp.READ_HOUSEHOLD)
         return households[hid]
     }
 
+    /** Like the Firestore merge-set: a repeat by the owner merges, keeping members it does not name. */
     override suspend fun createHousehold(h: RemoteHousehold) {
-        households[h.id] = h
+        gate(FakeOp.CREATE_HOUSEHOLD)
+        val existing = households[h.id]
+        if (existing != null && existing.ownerUid != h.ownerUid) throw IllegalStateException("PERMISSION_DENIED")
+        households[h.id] = if (existing == null) h else h.copy(
+            members = (existing.members.filter { old -> h.members.none { it.uid == old.uid } } + h.members)
+                .sortedBy { it.joinedAt },
+        )
         changeFlow.tryEmit(Unit)
     }
 
-    override suspend fun readUserProfile(uid: String): UserProfile? = profiles[uid]
+    override suspend fun readUserProfile(uid: String): UserProfile? {
+        gate(FakeOp.READ_PROFILE)
+        return profiles[uid]
+    }
 
     override suspend fun writeUserProfile(p: UserProfile) {
+        gate(FakeOp.WRITE_PROFILE)
         profiles[p.uid] = p
     }
+
+    /** Test inspection that ignores [offline] and pending failures. */
+    fun household(hid: String): RemoteHousehold? = households[hid]
+
+    /** Test inspection that ignores [offline] and pending failures. */
+    fun profile(uid: String): UserProfile? = profiles[uid]
 
     override suspend fun countLive(hid: String, collection: CloudCollection): Long =
         docs.filterKeys { it.first == hid && it.second == collection }.values

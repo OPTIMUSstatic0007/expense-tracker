@@ -4,10 +4,12 @@ import com.aditya.houseledger.backup.points.RestorePointManager
 import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.data.configured
+import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.entries.EntryDraft
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.onboarding.HOUSEHOLD_REGISTERED_KEY
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.SeqIds
@@ -30,7 +32,9 @@ internal fun testSessionManager(dir: File, clock: FixedClock, cloud: FakeCloudSt
 }
 
 internal suspend fun AccountSession.addOneEntry() {
-    bootstrap.ensure(user)
+    val hid = bootstrap.ensure(user)
+    // Stands in for onboarding's cloud registration, without which the engine refuses to sync.
+    db.syncStateDao().upsert(SyncStateEntity(HOUSEHOLD_REGISTERED_KEY, hid))
     val wallet = db.walletDao().getAll().first()
     val category = db.categoryDao().getAll().first()
     entries.add(

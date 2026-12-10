@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.aditya.houseledger.onboarding.HouseholdNotRegisteredException
 import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
 import kotlinx.coroutines.CancellationException
@@ -34,8 +35,9 @@ class SyncWorker(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            // A fresh account has no household until onboarding finishes; that is not a failure.
-            if (e.message == NO_HOUSEHOLD) return Result.success()
+            // A fresh account has no (cloud-registered) household until onboarding finishes; that is not a failure,
+            // and retrying will not help: onboarding registers it on the next sign-in run.
+            if (e.message == NO_HOUSEHOLD || e is HouseholdNotRegisteredException) return Result.success()
             Log.w(TAG, "Sync failed", e)
             return Result.retry()
         }

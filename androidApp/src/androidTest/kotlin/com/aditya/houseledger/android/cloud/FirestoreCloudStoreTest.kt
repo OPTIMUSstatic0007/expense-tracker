@@ -178,6 +178,15 @@ class FirestoreCloudStoreTest {
     }
 
     @Test
+    fun createHouseholdIsRepeatableByOwner() = runBlocking {
+        // An interrupted registration repeats the create on a doc that already exists: a merge the rules allow.
+        val h = RemoteHousehold(hid, "Home", uid, listOf(RemoteMember(uid, "Me", 0xFF112233, MemberRole.OWNER, 1_000L)), 1_000L)
+        store.createHousehold(h)
+        store.createHousehold(h)
+        assertEquals(h, store.readHousehold(hid))
+    }
+
+    @Test
     fun userProfileRoundTrips() = runBlocking {
         assertNull(store.readUserProfile(uid))
         val p = UserProfile(uid, "Aditya", hid, 5_000L)

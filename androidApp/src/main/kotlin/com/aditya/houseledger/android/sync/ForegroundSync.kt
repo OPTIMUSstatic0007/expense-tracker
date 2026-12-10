@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.aditya.houseledger.android.work.SyncScheduler
+import com.aditya.houseledger.onboarding.registeredHouseholdId
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.SessionManager
 import com.aditya.houseledger.sync.CloudStore
@@ -54,7 +55,8 @@ class ForegroundSync(
     private suspend fun watchCloud(session: AccountSession) {
         while (true) {
             try {
-                val hid = session.db.householdDao().firstId()
+                // Not before onboarding registered the household: the listener would only be denied.
+                val hid = session.db.registeredHouseholdId()
                 if (hid != null) {
                     cloud.changes(hid).debounce(DEBOUNCE_MS).collect { syncQuietly(session) }
                 }

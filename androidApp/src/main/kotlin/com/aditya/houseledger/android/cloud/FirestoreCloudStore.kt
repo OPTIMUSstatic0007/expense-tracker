@@ -112,7 +112,9 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
                 )
             },
         )
-        household(h.id).set(data).await()
+        // Merge, so the owner can repeat an interrupted registration: on an existing doc this is an update the rules
+        // allow the owner, and members it does not name are kept. On a missing doc it is the plain create.
+        household(h.id).set(data, SetOptions.merge()).await()
     }
 
     override suspend fun readUserProfile(uid: String): UserProfile? {

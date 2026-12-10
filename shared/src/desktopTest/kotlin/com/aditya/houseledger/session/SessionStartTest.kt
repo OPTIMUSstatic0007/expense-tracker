@@ -7,8 +7,10 @@ import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.legacy.LegacyTransaction
 import com.aditya.houseledger.onboarding.HouseholdOnboarding
 import com.aditya.houseledger.onboarding.LegacyImportFlow
+import com.aditya.houseledger.onboarding.registeredHouseholdId
 import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.FakeCloudStore
+import com.aditya.houseledger.sync.FakeOp
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.SeqIds
 import com.aditya.houseledger.testing.fixtureZone
@@ -81,7 +83,7 @@ class SessionStartTest {
         val s = assertNotNull(sessions.current.value)
         assertEquals("uA", s.user.uid)
         val hid = s.db.householdDao().firstId()!!
-        assertNotNull(fake.readHousehold(hid))
+        assertNotNull(fake.household(hid))
         assertEquals("uA", s.db.entryDao().getById("t1")!!.createdBy)
         // The second sync pushes the imported rows.
         await("pushed") { fake.writes.map { it.id }.containsAll(listOf("t1", "t2")) }
@@ -135,12 +137,38 @@ class SessionStartTest {
         val st = starter()
         auth.state.value = a
         await("error") { st.lastError.value != null }
+        // The profile read failed, so onboarding itself failed: no household anywhere yet.
+        assertNull(sessions.current.value!!.db.householdDao().firstId())
+        assertNull(fake.profile("uA"))
         fake.offline = false
         st.retry()
         val s = assertNotNull(sessions.current.value)
         val hid = assertNotNull(s.db.householdDao().firstId())
-        assertNotNull(fake.readHousehold(hid))
+        assertNotNull(fake.household(hid))
+        assertEquals(hid, fake.profile("uA")?.householdId)
+        assertEquals(hid, s.db.registeredHouseholdId())
         assertNull(st.lastError.value)
+    }
+
+    @Test
+    fun retryAfterRejectedCloudCreateRegistersAndPushes(): Unit = runBlocking {
+        fake.failNextOp(FakeOp.CREATE_HOUSEHOLD, IllegalStateException("PERMISSION_DENIED"))
+        val st = starter()
+        auth.state.value = a
+        await("error") { st.lastError.value != null }
+        val s = assertNotNull(sessions.current.value)
+        val hid = assertNotNull(s.db.householdDao().firstId())
+        assertNull(fake.household(hid))
+        assertNull(s.db.registeredHouseholdId())
+        assertTrue(fake.writes.isEmpty())
+
+        st.retry()
+        assertNull(st.lastError.value)
+        assertEquals("uA", fake.household(hid)?.ownerUid)
+        assertEquals(hid, fake.profile("uA")?.householdId)
+        assertEquals(hid, s.db.registeredHouseholdId())
+        // The defaults pushed once the household was registered.
+        assertEquals(14, fake.writes.count { it.hid == hid })
     }
 
     @Test

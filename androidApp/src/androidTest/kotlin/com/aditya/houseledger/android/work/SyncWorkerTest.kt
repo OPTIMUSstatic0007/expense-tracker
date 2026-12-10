@@ -17,11 +17,13 @@ import com.aditya.houseledger.core.UuidGenerator
 import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.data.configured
+import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.entries.EntryDraft
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
 import com.aditya.houseledger.legacy.LegacyTransaction
+import com.aditya.houseledger.onboarding.HOUSEHOLD_REGISTERED_KEY
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
@@ -120,7 +122,9 @@ class SyncWorkerTest {
     }
 
     private suspend fun addDirtyEntry(session: AccountSession) {
-        session.bootstrap.ensure(session.user)
+        val hid = session.bootstrap.ensure(session.user)
+        // Stands in for onboarding's cloud registration, without which the engine refuses to sync.
+        session.db.syncStateDao().upsert(SyncStateEntity(HOUSEHOLD_REGISTERED_KEY, hid))
         val wallet = session.db.walletDao().getAll().first()
         val category = session.db.categoryDao().getAll().first()
         session.entries.add(

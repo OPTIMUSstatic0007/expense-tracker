@@ -7,6 +7,8 @@ import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.onboarding.HouseholdNotRegisteredException
+import com.aditya.houseledger.onboarding.registeredHouseholdId
 import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.SyncEngine
 import com.aditya.houseledger.sync.SyncStatus
@@ -26,7 +28,11 @@ class AccountSession(
     cloud: CloudStore,
     private val closeWaitMs: Long = 10_000,
 ) : AutoCloseable {
-    val engine = SyncEngine(db, cloud, entries, clock) { db.householdDao().firstId() ?: error("no household yet") }
+    /** Syncs only a household that onboarding has registered in the cloud; until then every run fails fast. */
+    val engine = SyncEngine(db, cloud, entries, clock) {
+        db.registeredHouseholdId()
+            ?: if (db.householdDao().firstId() == null) error("no household yet") else throw HouseholdNotRegisteredException()
+    }
     val syncStatus: Flow<SyncStatus> = observeSyncStatus(db)
 
     /** Waits (bounded) for an in-flight sync run, then closes the database while holding the engine lock. */
