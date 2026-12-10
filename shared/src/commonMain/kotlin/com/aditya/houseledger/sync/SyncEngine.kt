@@ -4,6 +4,7 @@ import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.entities.SyncFailureEntity
 import com.aditya.houseledger.entries.EntryRepository
+import com.aditya.houseledger.entries.writeTx
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,9 +33,9 @@ class SyncEngine(
     private class Syncable(
         val collection: CloudCollection,
         val dirtyRows: suspend () -> List<LocalRow>,
-        val editedAtOf: suspend (id: String) -> Long?,
         val markClean: suspend (id: String, editedAt: Long, serverUpdatedAt: Long) -> Int,
-        val applyRemote: suspend (hid: String, doc: RemoteDoc) -> Unit,
+        /** Stores the winning remote doc as clean, but only if the local row still has [expectedEditedAt]; false if it bailed. */
+        val applyRemote: suspend (hid: String, doc: RemoteDoc, expectedEditedAt: Long) -> Boolean,
     )
 
     private class LocalRow(val id: String, val editedAt: Long, val editedBy: String, val fields: JsonObject)
@@ -44,37 +45,32 @@ class SyncEngine(
         Syncable(
             CloudCollection.WALLETS,
             { db.walletDao().getDirty().map { LocalRow(it.id, it.sync.editedAt, it.sync.editedBy, CloudMapping.walletToFields(it)) } },
-            { db.walletDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.walletDao().markClean(id, at, server) },
-            { hid, doc -> db.walletDao().upsert(CloudMapping.walletFromDoc(hid, doc)) },
+            { hid, doc, expected -> guardedUpsert(expected, { db.walletDao().getById(doc.id)?.sync?.editedAt }) { db.walletDao().upsert(CloudMapping.walletFromDoc(hid, doc)) } },
         ),
         Syncable(
             CloudCollection.CATEGORIES,
             { db.categoryDao().getDirty().map { LocalRow(it.id, it.sync.editedAt, it.sync.editedBy, CloudMapping.categoryToFields(it)) } },
-            { db.categoryDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.categoryDao().markClean(id, at, server) },
-            { hid, doc -> db.categoryDao().upsert(CloudMapping.categoryFromDoc(hid, doc)) },
+            { hid, doc, expected -> guardedUpsert(expected, { db.categoryDao().getById(doc.id)?.sync?.editedAt }) { db.categoryDao().upsert(CloudMapping.categoryFromDoc(hid, doc)) } },
         ),
         Syncable(
             CloudCollection.TAGS,
             { db.tagDao().getDirty().map { LocalRow(it.id, it.sync.editedAt, it.sync.editedBy, CloudMapping.tagToFields(it)) } },
-            { db.tagDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.tagDao().markClean(id, at, server) },
-            { hid, doc -> db.tagDao().upsert(CloudMapping.tagFromDoc(hid, doc)) },
+            { hid, doc, expected -> guardedUpsert(expected, { db.tagDao().getById(doc.id)?.sync?.editedAt }) { db.tagDao().upsert(CloudMapping.tagFromDoc(hid, doc)) } },
         ),
         Syncable(
             CloudCollection.BUDGETS,
             { db.budgetDao().getDirty().map { LocalRow(it.id, it.sync.editedAt, it.sync.editedBy, CloudMapping.budgetToFields(it)) } },
-            { db.budgetDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.budgetDao().markClean(id, at, server) },
-            { hid, doc -> db.budgetDao().upsert(CloudMapping.budgetFromDoc(hid, doc)) },
+            { hid, doc, expected -> guardedUpsert(expected, { db.budgetDao().getById(doc.id)?.sync?.editedAt }) { db.budgetDao().upsert(CloudMapping.budgetFromDoc(hid, doc)) } },
         ),
         Syncable(
             CloudCollection.RECURRING,
             { db.recurringRuleDao().getDirty().map { LocalRow(it.id, it.sync.editedAt, it.sync.editedBy, CloudMapping.recurringToFields(it)) } },
-            { db.recurringRuleDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.recurringRuleDao().markClean(id, at, server) },
-            { hid, doc -> db.recurringRuleDao().upsert(CloudMapping.recurringFromDoc(hid, doc)) },
+            { hid, doc, expected -> guardedUpsert(expected, { db.recurringRuleDao().getById(doc.id)?.sync?.editedAt }) { db.recurringRuleDao().upsert(CloudMapping.recurringFromDoc(hid, doc)) } },
         ),
         Syncable(
             CloudCollection.ENTRIES,
@@ -84,14 +80,21 @@ class SyncEngine(
                     LocalRow(e.id, e.sync.editedAt, e.sync.editedBy, CloudMapping.entryToFields(e, tags))
                 }
             },
-            { db.entryDao().getById(it)?.sync?.editedAt },
             { id, at, server -> db.entryDao().markClean(id, at, server) },
-            { hid, doc ->
+            { hid, doc, expected ->
                 val (entry, tagIds) = CloudMapping.entryFromDoc(hid, doc)
-                entries.applyRemote(entry, tagIds)
+                entries.applyRemote(entry, tagIds, expected)
             },
         ),
     )
+
+    /** Check and write in one transaction, so a local edit cannot slip in between and be overwritten. */
+    private suspend fun guardedUpsert(expected: Long, currentEditedAt: suspend () -> Long?, write: suspend () -> Unit): Boolean =
+        db.writeTx {
+            if (currentEditedAt() != expected) return@writeTx false
+            write()
+            true
+        }
 
     /**
      * Pushes every dirty row whose failure row is absent or due (all of them when [force]).
@@ -112,6 +115,7 @@ class SyncEngine(
                     RowResult.PUSHED -> pushed++
                     RowResult.REMOTE_WON -> remoteWon++
                     RowResult.FAILED -> failed++
+                    RowResult.SKIPPED -> Unit
                 }
             }
         }
@@ -127,7 +131,7 @@ class SyncEngine(
         }
     }
 
-    private enum class RowResult { PUSHED, REMOTE_WON, FAILED }
+    private enum class RowResult { PUSHED, REMOTE_WON, FAILED, SKIPPED }
 
     private suspend fun pushRow(hid: String, syncable: Syncable, row: LocalRow, failure: SyncFailureEntity?): RowResult {
         val table = syncable.collection.path
@@ -143,10 +147,14 @@ class SyncEngine(
                     RowResult.PUSHED
                 }
                 is PushOutcome.RemoteWon -> {
-                    // Skip if the row changed locally while we were away: the next push compares against the remote again.
-                    if (syncable.editedAtOf(row.id) == row.editedAt) syncable.applyRemote(hid, outcome.remote)
-                    failures.delete(table, row.id)
-                    RowResult.REMOTE_WON
+                    // Bails (row stays dirty, failure row kept) if the row changed locally while we were away:
+                    // the next push compares the new version against the remote again.
+                    if (syncable.applyRemote(hid, outcome.remote, row.editedAt)) {
+                        failures.delete(table, row.id)
+                        RowResult.REMOTE_WON
+                    } else {
+                        RowResult.SKIPPED
+                    }
                 }
             }
         } catch (e: CancellationException) {

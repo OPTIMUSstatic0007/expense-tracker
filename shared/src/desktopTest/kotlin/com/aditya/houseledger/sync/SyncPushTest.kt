@@ -273,4 +273,61 @@ class SyncPushTest {
         assertEquals("from the other phone", r.db.entryDao().getById(id)!!.note)
         assertTrue(r.db.entryTagDao().getByEntry(id).isEmpty())
     }
+
+    @Test
+    fun editBetweenRemoteWonAndApplyStaysDirtyForEntry() = runBlocking {
+        val r = rig()
+        val id = r.addEntry(5_000)
+        val local = r.db.entryDao().getById(id)!!
+        val remote = local.copy(amountPaise = 777, sync = local.sync.copy(editedAt = local.sync.editedAt + 5_000, editedBy = "u2"))
+        fake.setRemote(r.hid, CloudCollection.ENTRIES, RemoteDoc(id, CloudMapping.entryToFields(remote, emptyList()), null))
+        fake.failNext(CloudCollection.ENTRIES, id, RuntimeException("earlier failure"))
+        r.engine.push()
+        clock.now += 40_000
+        cloud.afterPush = {
+            cloud.afterPush = {}
+            clock.now += 1_000
+            r.entries.update(r.db.entryDao().getById(id)!!.copy(amountPaise = 4_242))
+        }
+        val editedAt = clock.now + 1_000
+        val historyBefore = r.entries.historyOf(id).size
+
+        val report = r.engine.push()
+
+        assertEquals(PushReport(0, 0, 0), report)
+        val row = r.db.entryDao().getById(id)!!
+        assertTrue(row.sync.dirty)
+        assertEquals(4_242, row.amountPaise)
+        assertEquals(editedAt, row.sync.editedAt)
+        assertTrue(r.entries.historyOf(id).none { it.reason == HistoryReason.REMOTE_OVERWRITE })
+        assertEquals(historyBefore + 1, r.entries.historyOf(id).size) // only the local EDIT
+        assertNotNull(r.db.syncFailureDao().getById("entries", id))
+        Unit
+    }
+
+    @Test
+    fun editBetweenRemoteWonAndApplyStaysDirtyForWallet() = runBlocking {
+        val r = rig()
+        val wallet = r.db.walletDao().getAll().first()
+        val dirty = wallet.copy(name = "Local name", sync = wallet.sync.copy(editedAt = clock.now, dirty = true))
+        r.db.walletDao().upsert(dirty)
+        val remote = dirty.copy(name = "Remote name", sync = dirty.sync.copy(editedAt = clock.now + 5_000, editedBy = "u2"))
+        fake.setRemote(r.hid, CloudCollection.WALLETS, RemoteDoc(wallet.id, CloudMapping.walletToFields(remote), null))
+        cloud.afterPush = {
+            cloud.afterPush = {}
+            clock.now += 1_000
+            val cur = r.db.walletDao().getById(wallet.id)!!
+            r.db.walletDao().upsert(cur.copy(name = "Newest local", sync = cur.sync.copy(editedAt = clock.now, dirty = true)))
+        }
+        val editedAt = clock.now + 1_000
+
+        val report = r.engine.push()
+
+        assertEquals(PushReport(0, 0, 0), report)
+        val row = r.db.walletDao().getById(wallet.id)!!
+        assertTrue(row.sync.dirty)
+        assertEquals("Newest local", row.name)
+        assertEquals(editedAt, row.sync.editedAt)
+        Unit
+    }
 }

@@ -128,24 +128,28 @@ class EntryRepository(
     /**
      * Stores [remote] as the clean local row. A differing local row (content or tags, ignoring the sync flags)
      * is copied to history as REMOTE_OVERWRITE first; an identical one only has its flags refreshed.
+     * With [expectedEditedAt] set, nothing is written (returns false) unless the local row still has that
+     * `editedAt`; the check runs in the same transaction as the write. Null means no guard.
      */
-    suspend fun applyRemote(remote: EntryEntity, tagIds: List<String>) {
+    suspend fun applyRemote(remote: EntryEntity, tagIds: List<String>, expectedEditedAt: Long? = null): Boolean {
         val now = clock.nowMs()
         val incoming = remote.copy(sync = remote.sync.copy(dirty = false))
         val wantedTags = tagIds.distinct().sorted()
-        db.writeTx {
+        return db.writeTx {
             val previous = entries.getById(incoming.id)
+            if (expectedEditedAt != null && previous?.sync?.editedAt != expectedEditedAt) return@writeTx false
             val localTags = entryTags.getByEntry(incoming.id).map { it.tagId }.sorted()
             val sameContent = previous != null && localTags == wantedTags &&
                 previous.ignoringSyncFlags() == incoming.ignoringSyncFlags()
             if (previous != null && sameContent && !previous.sync.dirty &&
                 previous.sync.serverUpdatedAt == incoming.sync.serverUpdatedAt
             ) {
-                return@writeTx
+                return@writeTx true
             }
             if (previous != null && !sameContent) record(previous, HistoryReason.REMOTE_OVERWRITE, now)
             entries.upsert(incoming)
             if (!sameContent) replaceTags(incoming.id, wantedTags)
+            true
         }
     }
 
