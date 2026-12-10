@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,7 +68,11 @@ fun RootScreen(
     val stores = viewModel { SessionStores() }
     val appVisible = user != null && phase is StartPhase.Open
     // Sign-out (or a failed open) stops the screens' view models; rotation never gets here.
-    LaunchedEffect(appVisible) { if (!appVisible) stores.clear() }
+    // Runs in the same apply pass that removes AppNav, so the view models stop before the database closes.
+    DisposableEffect(appVisible) {
+        if (!appVisible) stores.clear()
+        onDispose {}
+    }
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("root")) {
         val signedIn = user
