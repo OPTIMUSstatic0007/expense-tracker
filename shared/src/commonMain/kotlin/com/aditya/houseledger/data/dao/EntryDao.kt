@@ -17,4 +17,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id IN (:ids)") suspend fun getByIds(ids: List<String>): List<EntryEntity>
     @Query("SELECT * FROM entries WHERE deletedAt IS NOT NULL AND deletedAt >= :since ORDER BY deletedAt DESC")
     fun observeDeletedSince(since: Long): Flow<List<EntryEntity>>
+    @Query(
+        "SELECT * FROM entries WHERE deletedAt IS NULL AND (:fromDate IS NULL OR occurredDate >= :fromDate) " +
+            "AND (:toDate IS NULL OR occurredDate <= :toDate) ORDER BY occurredDate, occurredAt, id",
+    )
+    suspend fun getAliveBetween(fromDate: String?, toDate: String?): List<EntryEntity>
 }

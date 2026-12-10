@@ -58,4 +58,20 @@ class HouseholdBootstrap(
         }
         householdId
     }
+
+    /**
+     * Id of the household's live "Other" wallet (kind OTHER), created on first need. Used for payment methods
+     * that match no wallet kind; shared by the CSV and legacy importers.
+     */
+    suspend fun ensureOtherWallet(): String = db.writeTx {
+        db.walletDao().firstOfKind(WalletKind.OTHER)?.let { return@writeTx it.id }
+        val household = db.householdDao().getAll().minWithOrNull(compareBy({ it.createdAt }, { it.id }))
+            ?: error("No household yet: call ensure() first")
+        val meta = SyncMeta(editedAt = clock.nowMs(), editedBy = household.ownerUid, dirty = true)
+        val wallet = WalletEntity(
+            ids.newId(), household.id, "Other", WalletKind.OTHER, 0, db.walletDao().maxSortOrder() + 1, false, meta,
+        )
+        db.walletDao().insert(wallet)
+        wallet.id
+    }
 }
