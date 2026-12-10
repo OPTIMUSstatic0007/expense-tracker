@@ -5,6 +5,8 @@
     <application
         android:name=".HouseLedgerApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
         android:label="HouseLedger"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

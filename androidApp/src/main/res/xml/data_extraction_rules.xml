@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 31+. Restore points are local safety copies (20-30 full DB copies); they would blow Auto Backup's 25 MB
+     quota, and when the quota is exceeded Android backs up nothing at all. Keep the database, drop restore_points/. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="restore_points/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="restore_points/" />
+    </device-transfer>
+</data-extraction-rules>
