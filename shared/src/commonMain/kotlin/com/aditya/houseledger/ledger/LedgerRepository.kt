@@ -10,6 +10,7 @@ data class MonthSummary(val spentPaise: Long, val addedPaise: Long)
 data class CategoryTotal(val categoryId: String, val totalPaise: Long)
 data class DayTotal(val date: String, val spentPaise: Long, val addedPaise: Long)
 data class WalletBalance(val walletId: String, val name: String, val kind: WalletKind, val balancePaise: Long)
+data class CategoryUse(val categoryId: String, val uses: Int)
 
 /** Totals and search, all computed by SQL over the full table (never over a loaded page). */
 class LedgerRepository(private val db: HouseLedgerDatabase) {

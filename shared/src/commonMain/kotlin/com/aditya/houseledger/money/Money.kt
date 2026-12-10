@@ -20,7 +20,7 @@ fun formatInr(paise: Long, showPlus: Boolean = false): String {
     }
 }
 
-private fun groupIndian(rupees: String): String {
+internal fun groupIndian(rupees: String): String {
     if (rupees.length <= 3) return rupees
     val head = rupees.dropLast(3)
     val tail = rupees.takeLast(3)

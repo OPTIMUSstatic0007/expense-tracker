@@ -8,6 +8,7 @@ import com.aditya.houseledger.data.entities.CategoryEntity
 import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.EntryTagEntity
 import com.aditya.houseledger.ledger.CategoryTotal
+import com.aditya.houseledger.ledger.CategoryUse
 import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.MonthSummary
 import com.aditya.houseledger.ledger.WalletBalance
@@ -65,6 +66,14 @@ interface LedgerDao {
            FROM wallets w WHERE w.archived = 0 AND w.deletedAt IS NULL ORDER BY w.sortOrder, w.name""",
     )
     suspend fun walletBalances(): List<WalletBalance>
+
+    /** How often each category was used by alive entries dated on or after [sinceDate] (YYYY-MM-DD). */
+    @Query(
+        """SELECT categoryId AS categoryId, COUNT(*) AS uses FROM entries
+           WHERE deletedAt IS NULL AND categoryId IS NOT NULL AND occurredDate >= :sinceDate
+           GROUP BY categoryId""",
+    )
+    suspend fun categoryUsage(sinceDate: String): List<CategoryUse>
 
     /** Keyset page: alive rows strictly before (beforeAt, beforeId) in `occurredAt DESC, id DESC` order. */
     @Query(
