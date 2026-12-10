@@ -32,3 +32,16 @@ test("sortedById", () => {
   ]);
   assert.deepEqual(out.transactions.map((t) => t.id), ["a", "b", "c"]);
 });
+
+test("docIdWinsOverConflictingDataId", () => {
+  const out = toDumpJson("u1", 0, [
+    { id: "b", data: { id: "a-local", amount: 1 } },
+    { id: "a", data: { id: "z-local", amount: 2 } },
+    { id: "c", data: { id: "c", amount: 3 } },
+  ]);
+  assert.deepEqual(out.transactions.map((t) => t.id), ["a", "b", "c"]);
+  assert.equal(out.transactions[0].dataId, "z-local");
+  assert.equal(out.transactions[1].dataId, "a-local");
+  assert.equal("dataId" in out.transactions[2], false);
+  assert.equal(out.transactions[1].amount, 1);
+});

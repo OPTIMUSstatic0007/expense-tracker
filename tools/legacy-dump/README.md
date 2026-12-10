@@ -25,6 +25,7 @@ node dump.mjs <uid>
 Output: `exports/legacy-firestore-<uid>-<yyyymmdd>.json` at the repo root (gitignored), written atomically.
 Shape: `{ uid, exportedAt, count, transactions: [...] }`; every field of every doc is kept, deleted ones included,
 Firestore timestamps become epoch milliseconds.
+The Firestore doc id is always `id`; if a doc's own data has a different `id` field, it is kept as `dataId`.
 
 ## Test
 
