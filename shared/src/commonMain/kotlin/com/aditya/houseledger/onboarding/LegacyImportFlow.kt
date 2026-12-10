@@ -12,6 +12,9 @@ import kotlinx.serialization.json.Json
 
 private const val LAST_REPORT_KEY = "legacy.lastReport"
 
+/** Set once the cloud was read successfully and held no legacy transactions: there is nothing to wait for. */
+const val LEGACY_CHECKED_KEY = "legacy.checkedEmpty"
+
 /**
  * Runs the one-time import of the old app's transactions on first sign-in, and on demand afterwards. The importer
  * itself marks the first import done in the same transaction as its writes, so a failure leaves nothing marked and
@@ -22,11 +25,14 @@ class LegacyImportFlow(
     private val importer: () -> LegacyImporter,
     private val db: HouseLedgerDatabase,
 ) {
-    /** Null when the first import already happened or the user has no legacy transactions. */
+    /** Null when the first import already happened or the user has no legacy transactions (then [LEGACY_CHECKED_KEY] is set). */
     suspend fun runIfFirstTime(user: SignedInUser): ImportReport? {
         if (db.syncStateDao().getByKey(LEGACY_FIRST_IMPORT_KEY) != null) return null
         val legacy = cloud.readLegacyTransactions(user.uid)
-        if (legacy.isEmpty()) return null
+        if (legacy.isEmpty()) {
+            db.syncStateDao().upsert(SyncStateEntity(LEGACY_CHECKED_KEY, "true"))
+            return null
+        }
         return run(legacy)
     }
 

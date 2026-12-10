@@ -1,0 +1,209 @@
+package com.aditya.houseledger.ui.nav
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.runComposeUiTest
+import com.aditya.houseledger.backup.points.PointKind
+import com.aditya.houseledger.backup.points.RestorePoint
+import com.aditya.houseledger.data.entities.SyncStateEntity
+import com.aditya.houseledger.legacy.LEGACY_FIRST_IMPORT_KEY
+import com.aditya.houseledger.platform.PlatformUi
+import com.aditya.houseledger.platform.ThemeMode
+import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.session.SessionManager
+import com.aditya.houseledger.session.SignedInUser
+import com.aditya.houseledger.session.StartPhase
+import com.aditya.houseledger.session.testSessionManager
+import com.aditya.houseledger.sync.FakeCloudStore
+import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.noonIst
+import com.aditya.houseledger.testing.seedLedger
+import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+/** Stands in for the system back gesture: desktop has none, so the test fires the active BackHandler itself. */
+private class TestLifecycle : androidx.lifecycle.LifecycleOwner {
+    override val lifecycle = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).also { it.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private class TestBackDispatcher : androidx.compose.ui.backhandler.BackGestureDispatcher() {
+    fun back() {
+        activeListener?.let { it.onStarted(); it.onCompleted() }
+    }
+}
+
+private object FakePlatform : PlatformUi {
+    override val reducedMotion = true
+    override fun dynamicLightAccent(): Color? = null
+}
+
+@OptIn(ExperimentalTestApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+class RootScreenTest {
+    private val backDispatcher = TestBackDispatcher()
+    private val lifecycleOwner = TestLifecycle()
+    private val dir = Files.createTempDirectory("root-screen").toFile()
+    private val clock = FixedClock(noonIst("2026-12-10"))
+    private val sessions: SessionManager = testSessionManager(dir, clock, FakeCloudStore { clock.now })
+    private val ana = SignedInUser("uA", "Asha", "a@example.com")
+
+    private val user = MutableStateFlow<SignedInUser?>(null)
+    private val phase = MutableStateFlow<StartPhase>(StartPhase.SignedOut)
+    private val lastError = MutableStateFlow<String?>(null)
+    private val session = MutableStateFlow<AccountSession?>(null)
+    private var signInClicks = 0
+    private var retries = 0
+    private var exported: RestorePoint? = null
+    private val points = listOf(RestorePoint("p1", PointKind.SCHEDULED, "daily", noonIst("2026-12-09"), "p1.db", true, 4096))
+
+    @AfterTest fun tearDown() {
+        runBlocking { sessions.signOut() }
+        dir.deleteRecursively()
+    }
+
+    private fun signedInWithOpenSession() = runBlocking {
+        user.value = ana
+        session.value = sessions.signIn(ana)
+        phase.value = StartPhase.Open
+        session.value!!
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.show() = setContent {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.backhandler.LocalBackGestureDispatcher provides backDispatcher,
+            androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycleOwner,
+        ) {
+            HouseLedgerTheme(ThemeMode.LIGHT, FakePlatform, systemDark = false) {
+                RootScreen(
+                    inputs = RootInputs(user, phase, lastError, session),
+                    actions = RootActions(
+                        signIn = { signInClicks++ },
+                        retry = { retries++ },
+                        listRestorePoints = { points },
+                        exportRestorePoint = { _, p -> exported = p },
+                    ),
+                    debugContent = { androidx.compose.material3.Text("Debug host") },
+                )
+            }
+        }
+    }
+
+    private suspend fun finishSetup(s: AccountSession) {
+        seedLedger(s.db, clock)
+        s.db.syncStateDao().upsert(SyncStateEntity(LEGACY_FIRST_IMPORT_KEY, "true"))
+    }
+
+    @Test
+    fun signedOutShowsSignIn() = runComposeUiTest {
+        show()
+        onNodeWithText("Sign in with Google").assertIsDisplayed()
+        onNodeWithText("Sign in with Google").performClick()
+        assertEquals(1, signInClicks)
+        assertEquals(0, onAllNodesWithTagCount("title-home"))
+    }
+
+    @Test
+    fun onboardingShowsProgressThenHome() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("Setting up your household").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Setting up your household").assertIsDisplayed()
+        onNodeWithText("Importing from the old app").assertIsDisplayed()
+        runBlocking { finishSetup(s) }
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("title-home").assertIsDisplayed()
+    }
+
+    @Test
+    fun onboardingErrorShowsRetry() = runComposeUiTest {
+        signedInWithOpenSession()
+        lastError.value = "FirebaseException: offline"
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("FirebaseException: offline").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("FirebaseException: offline").assertIsDisplayed()
+        onNodeWithText("Retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun aLaterFailedRunNeverBringsOnboardingBack() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        lastError.value = "FirebaseException: offline"
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        assertEquals(0, onAllNodesWithText("Setting up your household").fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithText("Retry").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun bottomBarNavigates() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("tab-insights").performClick()
+        onNodeWithTag("title-insights").assertIsDisplayed()
+
+        onNodeWithTag("tab-add").performClick()
+        onNodeWithTag("add-sheet").assertIsDisplayed()
+
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("add-sheet") == 0 }
+        onNodeWithTag("title-insights").assertIsDisplayed()
+
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+    }
+
+    @Test
+    fun budgetsShowsItsEmptyStateAndMoreListsItsItems() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("tab-budgets").performClick()
+        onNodeWithText("No budgets yet").assertIsDisplayed()
+        onNodeWithTag("tab-more").performClick()
+        listOf("Data health", "Backup", "Switching from the old app", "Settings", "Debug").forEach {
+            onNodeWithText(it).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun recoveryScreenListsPointsAndNeverOffersEmptyStart() = runComposeUiTest {
+        user.value = ana
+        phase.value = StartPhase.OpenFailed("uA", "database disk image is malformed")
+        show()
+        onNodeWithText("Try again").assertIsDisplayed()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("Export restore point").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Export restore point").performClick()
+        assertEquals("p1", exported?.id)
+        onNodeWithText("Try again").performClick()
+        assertEquals(1, retries)
+        assertFalse(onAllNodesWithText("Start fresh", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty())
+        assertFalse(onAllNodesWithText("empty", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.onAllNodesWithTagCount(tag: String) =
+        onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+
+
+    private fun androidx.compose.ui.test.ComposeUiTest.onRootBack() {
+        runOnUiThread { backDispatcher.back() }
+        waitForIdle()
+    }
+}

@@ -49,21 +49,30 @@ fun HouseLedgerTheme(
     val colors = if (tint != null) base.copy(accent = tint, balanceGradientStart = tint) else base
     val motion = remember(platform.reducedMotion) { Motion(platform.reducedMotion) }
     val family = interFontFamily()
+    // Every surface and outline slot is mapped from the tokens, so nothing falls back to the baseline purple-grey.
     val scheme = if (dark) {
         darkColorScheme(
             primary = colors.accent, onPrimary = colors.background,
+            secondaryContainer = colors.budgetTrack, onSecondaryContainer = colors.textPrimary,
             background = colors.background, onBackground = colors.textPrimary,
             surface = colors.surface, onSurface = colors.textPrimary,
             surfaceVariant = colors.card, onSurfaceVariant = colors.textSecondary,
-            error = colors.expense,
+            surfaceContainerLowest = colors.background, surfaceContainerLow = colors.surface,
+            surfaceContainer = colors.card, surfaceContainerHigh = colors.card, surfaceContainerHighest = colors.budgetTrack,
+            outline = colors.textSecondary, outlineVariant = colors.budgetTrack,
+            error = colors.expense, onError = colors.background,
         )
     } else {
         lightColorScheme(
             primary = colors.accent, onPrimary = colors.card,
+            secondaryContainer = colors.budgetTrack, onSecondaryContainer = colors.textPrimary,
             background = colors.background, onBackground = colors.textPrimary,
             surface = colors.surface, onSurface = colors.textPrimary,
             surfaceVariant = colors.card, onSurfaceVariant = colors.textSecondary,
-            error = colors.expense,
+            surfaceContainerLowest = colors.card, surfaceContainerLow = colors.surface,
+            surfaceContainer = colors.card, surfaceContainerHigh = colors.card, surfaceContainerHighest = colors.budgetTrack,
+            outline = colors.textSecondary, outlineVariant = colors.budgetTrack,
+            error = colors.expense, onError = colors.card,
         )
     }
     val typography = remember(family) {

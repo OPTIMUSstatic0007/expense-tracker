@@ -42,6 +42,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(compose.components.resources)
+            implementation("org.jetbrains.compose.ui:ui-backhandler:${libs.versions.composeMultiplatform.get()}")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -52,6 +53,9 @@ kotlin {
                 @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
                 implementation(compose.uiTest)
                 implementation(compose.desktop.currentOs)
+                // Only to give a test composition the lifecycle owner a real window provides.
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime:2.9.6")
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.6")
             }
         }
     }

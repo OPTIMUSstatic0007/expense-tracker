@@ -241,4 +241,47 @@ class SessionStartTest {
         assertTrue(!isSafeUid("x".repeat(129)))
         assertTrue(isSafeUid("x".repeat(128)))
     }
+
+    @Test
+    fun phaseFollowsSignInAndSignOut(): Unit = runBlocking {
+        val st = starter()
+        assertEquals(StartPhase.SignedOut, st.phase.value)
+        auth.state.value = a
+        await("open") { st.phase.value == StartPhase.Open }
+        auth.state.value = null
+        await("signed out") { st.phase.value == StartPhase.SignedOut }
+    }
+
+    @Test
+    fun aFailedOpenIsOpenFailedWithTheUidAndRetryRecovers(): Unit = runBlocking {
+        var failing = true
+        val real = testSessionManager(dir, clock, fake)
+        val flaky = SessionManager { u -> if (failing) throw IllegalStateException("db corrupt") else real.signIn(u) }
+        val st = SessionStarter(
+            auth, flaky,
+            onboarding = { s -> HouseholdOnboarding(s.db, fake, s.bootstrap, clock) },
+            importFlow = { s -> LegacyImportFlow(fake, { error("no import") }, s.db) },
+        )
+        st.start(scope)
+        auth.state.value = a
+        await("failed") { st.phase.value is StartPhase.OpenFailed }
+        val failed = st.phase.value as StartPhase.OpenFailed
+        assertEquals("uA", failed.uid)
+        assertTrue(failed.message.contains("db corrupt"))
+        assertNull(flaky.current.value)
+
+        failing = false
+        st.retry()
+        assertEquals(StartPhase.Open, st.phase.value)
+        runBlocking { real.signOut() }
+    }
+
+    @Test
+    fun aLaterFailingStepKeepsThePhaseOpen(): Unit = runBlocking {
+        fake.offline = true
+        val st = starter()
+        auth.state.value = a
+        await("error") { st.lastError.value != null }
+        assertEquals(StartPhase.Open, st.phase.value)
+    }
 }

@@ -32,6 +32,10 @@ class SessionStarter(
     private val error = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = error.asStateFlow()
 
+    private val phaseState = MutableStateFlow<StartPhase>(StartPhase.SignedOut)
+    val phase: StateFlow<StartPhase> = phaseState.asStateFlow()
+    private var openUid: String? = null
+
     /** Every run (from the auth collector or [retry]) goes through this lock, so runs never overlap. */
     private val runLock = Mutex()
 
@@ -56,6 +60,8 @@ class SessionStarter(
     }
 
     private suspend fun signOut() {
+        openUid = null
+        phaseState.value = StartPhase.SignedOut
         try {
             sessions.signOut()
             error.value = null
@@ -68,14 +74,30 @@ class SessionStarter(
 
     private suspend fun process(user: SignedInUser) {
         error.value = null
+        // A retry for the account that is already open must not flip the screen back to "opening".
+        if (openUid != user.uid) phaseState.value = StartPhase.Opening
         if (!isSafeUid(user.uid)) {
             // Never leave another account's session open under a different identity.
             runCatching { sessions.signOut() }
             error.value = "Refusing to open an account with an unsafe id"
+            openUid = null
+            phaseState.value = StartPhase.OpenFailed(user.uid, "Refusing to open an account with an unsafe id")
             return
         }
         try {
-            val session = sessions.signIn(user)
+            val session = try {
+                sessions.signIn(user)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = "${e::class.simpleName}: ${e.message ?: "failed"}"
+                error.value = message
+                openUid = null
+                phaseState.value = StartPhase.OpenFailed(user.uid, message)
+                return
+            }
+            openUid = user.uid
+            phaseState.value = StartPhase.Open
             // The daily restore point must not block onboarding or import; a failure is recorded and the run goes on.
             try {
                 session.points.createDailyIfMissing()

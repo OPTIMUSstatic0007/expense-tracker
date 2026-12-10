@@ -86,6 +86,7 @@ class LegacyImportFlowTest {
         assertNull(f.runIfFirstTime(user))
         assertNull(f.lastReport())
         assertNull(db.syncStateDao().getByKey(LEGACY_FIRST_IMPORT_KEY))
+        assertNotNull(db.syncStateDao().getByKey(LEGACY_CHECKED_KEY)) // setup is finished: there was nothing to import
     }
 
     @Test
