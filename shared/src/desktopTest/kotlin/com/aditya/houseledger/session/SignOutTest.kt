@@ -5,9 +5,13 @@ import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.noonIst
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +87,34 @@ class SignOutTest {
         val back = m.signIn(a)
         assertEquals(dirtyBefore, back.db.entryDao().getDirty().size)
         back.engine.syncOnce()
+        assertTrue(back.db.entryDao().getDirty().isEmpty())
+        m.signOut()
+    }
+
+    @Test
+    fun cancelledSignOutStillClosesTheDatabase() = runBlocking {
+        val m = testSessionManager(tmp.root, clock, cloud)
+        val session = m.signIn(a)
+        session.addOneEntry()
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        cloud.beforePush = { entered.complete(Unit); gate.await() }
+
+        val push = async(kotlinx.coroutines.Dispatchers.Default) { session.engine.push() }
+        entered.await()
+        val signOut = launch(kotlinx.coroutines.Dispatchers.Default) { m.signOut() }
+        delay(300) // sign-out has dropped the session and is waiting for the push
+        assertNull(m.current.value)
+        signOut.cancel()
+
+        cloud.beforePush = null
+        gate.complete(Unit)
+        push.await()
+        signOut.join()
+
+        assertTrue("the database must be closed", runCatching { session.db.entryDao().getAll() }.isFailure)
+        // Neither lock leaked: signing in again works and sees the pushed row clean.
+        val back = withTimeout(10_000) { m.signIn(a) }
         assertTrue(back.db.entryDao().getDirty().isEmpty())
         m.signOut()
     }

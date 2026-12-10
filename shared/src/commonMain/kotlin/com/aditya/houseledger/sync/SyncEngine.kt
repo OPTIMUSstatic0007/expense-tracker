@@ -10,6 +10,8 @@ import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.entries.writeTx
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
@@ -38,10 +40,18 @@ class SyncEngine(
      * Runs [action] once no sync run is in flight, holding the lock so none can start meanwhile. Waits at most
      * [timeoutMs]; after that it runs [action] anyway, and a run still going then fails on the closed database
      * before its markClean, leaving its rows dirty.
+     *
+     * Not cancellable: the caller (sign-out) has already dropped the session, so a cancel while waiting must not skip
+     * [action] and leave the database open. The lock is tracked by a flag set right after it is taken, so a timeout
+     * firing at that same instant cannot leave it held.
      */
-    suspend fun runWhenIdle(timeoutMs: Long, action: () -> Unit) {
-        val got = withTimeoutOrNull(timeoutMs) { lock.lock(); true } ?: false
+    suspend fun runWhenIdle(timeoutMs: Long, action: () -> Unit) = withContext(NonCancellable) {
+        var got = false
         try {
+            withTimeoutOrNull(timeoutMs) {
+                lock.lock()
+                got = true
+            }
             action()
         } finally {
             if (got) lock.unlock()
