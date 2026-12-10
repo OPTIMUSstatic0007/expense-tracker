@@ -10,6 +10,8 @@ import androidx.work.WorkManager
 import com.aditya.houseledger.android.di.appModule
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.backup.points.RestorePointManager
+import com.aditya.houseledger.session.SessionManager
+import com.aditya.houseledger.session.SignedInUser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,10 +35,12 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             modules(appModule)
         }
         scheduleDailyMaintenance()
-        // Building the graph opens the database, so keep it off the main thread. Never crash app start.
+        // Opening the database is off the main thread. Never crash app start.
+        // Until the sign-in screen lands, the app signs in as the local placeholder account.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                get<RestorePointManager>().createDailyIfMissing()
+                val session = get<SessionManager>().signIn(SignedInUser("local", "Me", null))
+                (session.points as RestorePointManager).createDailyIfMissing()
             } catch (e: Throwable) {
                 Log.e(DailyMaintenanceWorker.TAG, "Daily restore point at app start failed", e)
             }

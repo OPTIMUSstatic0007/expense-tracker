@@ -11,16 +11,18 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.backup.points.PointKind
 import com.aditya.houseledger.backup.points.RestorePointManager
-import com.aditya.houseledger.core.CurrentUser
 import com.aditya.houseledger.core.SystemClock
 import com.aditya.houseledger.core.UuidGenerator
 import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.data.EntryKind
-import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.configured
 import com.aditya.houseledger.entries.EntryDraft
 import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.household.HouseholdBootstrap
+import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.session.SessionManager
+import com.aditya.houseledger.session.SignedInUser
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import org.junit.After
@@ -35,25 +37,32 @@ import java.io.File
 class DataCoreOnDeviceTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val dbName = "houseledger-ondevice-test.db"
-    private val user = object : CurrentUser {
-        override val uid = "ondevice-test"
-        override val displayName = "Tester"
-    }
     private lateinit var pointsDir: File
-    private lateinit var factory: DatabaseFactory
-    private lateinit var db: HouseLedgerDatabase
+    private lateinit var sessions: SessionManager
+    private lateinit var session: AccountSession
 
     @Before
-    fun setUp() {
+    fun setUp() = runBlocking {
         cleanFiles()
         pointsDir = File(context.filesDir, "restore_points_ondevice_test").also { it.mkdirs() }
-        factory = DatabaseFactory(context)
-        db = factory.builder(dbName).configured()
+        val factory = DatabaseFactory(context)
+        sessions = SessionManager { u ->
+            val db = factory.builder(dbName).configured()
+            AccountSession(
+                u, db,
+                EntryRepository(db, SystemClock, UuidGenerator, u, { db.householdDao().firstId() ?: error("no household yet") }),
+                LedgerRepository(db),
+                RestorePointManager(db, factory, pointsDir.path, SystemClock, UuidGenerator, TimeZone.currentSystemDefault()),
+                HouseholdBootstrap(db, SystemClock, UuidGenerator), SystemClock, UuidGenerator,
+            )
+        }
+        session = sessions.signIn(SignedInUser("ondevice-test", "Tester", null))
+        Unit
     }
 
     @After
-    fun tearDown() {
-        db.close()
+    fun tearDown() = runBlocking {
+        sessions.signOut()
         cleanFiles()
     }
 
@@ -63,13 +72,12 @@ class DataCoreOnDeviceTest {
         listOf("", "-wal", "-shm", "-journal").forEach { File(path + it).delete() }
     }
 
-    private fun manager() = RestorePointManager(
-        db, factory, pointsDir.path, SystemClock, UuidGenerator, TimeZone.currentSystemDefault(),
-    )
+    private fun manager() = session.points as RestorePointManager
 
     private suspend fun repoWithOneExpense(): EntryRepository {
-        val householdId = HouseholdBootstrap(db, SystemClock, UuidGenerator).ensure(user)
-        val repo = EntryRepository(db, SystemClock, UuidGenerator, user, { householdId })
+        val db = session.db
+        session.bootstrap.ensure(session.user)
+        val repo = session.entries
         val wallet = db.walletDao().getAll().first()
         val category = db.categoryDao().getAll().first()
         repo.add(
@@ -101,12 +109,12 @@ class DataCoreOnDeviceTest {
 
     @Test
     fun maintenanceWorkerSucceeds() = runBlocking {
-        val repo = repoWithOneExpense()
+        repoWithOneExpense()
         val manager = manager()
         val worker = TestListenableWorkerBuilder<DailyMaintenanceWorker>(context)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
-                    DailyMaintenanceWorker(appContext, workerParameters, manager, repo)
+                    DailyMaintenanceWorker(appContext, workerParameters, sessions)
             })
             .build()
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
