@@ -261,7 +261,7 @@ androidApp/src/androidTest/.../FirestoreCloudStoreTest.kt, SyncWorkerTest.kt
   - `AccountSession` gains `val engine: SyncEngine` and `val syncStatus: Flow<SyncStatus>`.
 - [ ] **Step 1: Write the failing tests** (FakeCloudStore, fixed clock):
   - `pushWritesDirtyRowsAndCleansThem`: two dirty entries, a dirty wallet → 3 writes; all `dirty == false`; `serverUpdatedAt` set; tags present in the entry doc.
-  - `editDuringPushStaysDirty` (Review Focus 1): make the fake's push call `entries.update(...)` on the same row before returning `Written` → the row is still dirty with the new `editedAt`; a second `push()` writes the new version.
+  - `editDuringPushStaysDirty` (Review Focus 1): make the fake's push advance the test clock and call `entries.update(...)` on the same row before returning `Written` → the row is still dirty with the new `editedAt`; a second `push()` writes the new version.
   - `pushRemoteWonKeepsLocalInHistory` (Review Focus 4): remote has a newer `editedAt` → local row replaced by remote, `dirty == false`, history has one `REMOTE_OVERWRITE` row holding the local version.
   - `failureIsRecordedWithBackoffAndRetried`: `failNext` → `sync_failures` row with `attempts = 1`, `nextAttemptAt = now + 30_000`; `push()` at now + 10 s skips it; at now + 31 s pushes it and deletes the failure row.
   - `failureNeverDroppedAfterManyAttempts`: fail 10 times → still one failure row, `attempts == 10`, row still dirty, `nextAttemptAt == lastAttemptAt + 3_600_000`.
@@ -364,13 +364,13 @@ androidApp/src/androidTest/.../FirestoreCloudStoreTest.kt, SyncWorkerTest.kt
   - `users/{uid}/transactions/{id}`: exactly the access in the owner's console copy (the old app keeps working; spec §12). The new app only reads it.
   - `users/{uid}`: read/write only by `uid`.
   - `households/{hid}`: create when `ownerUid == auth.uid` and `members` has exactly the key `auth.uid` with role `OWNER`; read by members; update by members, except that changing `members` other than adding yourself needs the owner; **join** = an update whose only `members` change adds `auth.uid` with role `MEMBER`, carrying `joinCode` such that `invites/{joinCode}` exists with `hid == hid` and `expiresAt > request.time`.
-  - `households/{hid}/{collection}/{id}`: read/write only by members; writes must set `editedBy == auth.uid`, `updatedAt == request.time` and `schema is int`; no deletes (soft deletes only).
+  - `households/{hid}/{collection}/{id}`: read/write only by members; writes must set `editedBy` to a uid that is a key of the household's `members` map (a restore can keep another member's last edit), `updatedAt == request.time` and `schema is int`; no deletes (soft deletes only).
   - `invites/{code}`: create by a member of `hid` with `createdBy == auth.uid` and `expiresAt <= request.time + 48h`; `get` by any signed-in user; no `list`; delete by its creator.
 - [ ] **Step 1: Write the failing tests** (`node:test` + `@firebase/rules-unit-testing`, `initializeTestEnvironment` with `firestore.rules`):
   - `legacyOwnerCanReadAndWriteOwnTransactions`, `legacyOtherUserDenied`.
   - `ownerCreatesHousehold`, `createWithOtherOwnerDenied`, `createWithExtraMemberDenied`.
   - `memberReadsAndWritesEntries`, `nonMemberDenied` (read and write).
-  - `writeWithForeignEditedByDenied`, `writeWithClientUpdatedAtDenied`, `hardDeleteDenied`.
+  - `writeWithNonMemberEditedByDenied`, `writeWithOtherMemberEditedByAllowed`, `writeWithClientUpdatedAtDenied`, `hardDeleteDenied`.
   - `joinWithValidInviteAllowed`, `joinWithExpiredInviteDenied`, `joinAddingSomeoneElseDenied`, `joinAsOwnerRoleDenied`.
   - `inviteListDenied`, `inviteCreateByNonMemberDenied`.
 - [ ] **Step 2: Run `cd firebase && npm install && npm test`** (`npm test` = `firebase emulators:exec --only firestore "node --test test/"`). Expected: FAIL.
@@ -401,7 +401,7 @@ androidApp/src/androidTest/.../FirestoreCloudStoreTest.kt, SyncWorkerTest.kt
 ### Task 12: Google sign-in and session start
 
 **Files:**
-- Create: `androidApp/.../auth/GoogleAuthGateway.kt`, `shared/.../session/AuthGateway.kt`
+- Create: `androidApp/.../auth/GoogleAuthGateway.kt`, `shared/.../session/AuthGateway.kt`, `shared/.../session/SessionStarter.kt` (commonMain)
 - Modify: `androidApp/.../HouseLedgerApp.kt`, `androidApp/.../di/AppModule.kt`
 - Test: `desktopTest/.../session/SessionStartTest.kt` (with a fake `AuthGateway`)
 
