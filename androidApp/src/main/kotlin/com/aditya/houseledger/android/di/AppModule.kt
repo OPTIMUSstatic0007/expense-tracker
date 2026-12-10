@@ -17,6 +17,8 @@ import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.onboarding.HouseholdOnboarding
 import com.aditya.houseledger.onboarding.LegacyImportFlow
+import com.aditya.houseledger.android.debug.DebugController
+import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
 import com.aditya.houseledger.session.SessionStarter
@@ -44,23 +46,14 @@ val appModule = module {
         val opener = get<AndroidSessionOpener>()
         SessionManager { user -> opener.open(user) }
     }
+    single { SessionServices(get(), get()) }
     single {
-        val cloud = get<CloudStore>()
-        val clock = get<Clock>()
+        val services = get<SessionServices>()
         SessionStarter(
             auth = get(),
             sessions = get(),
-            onboarding = { session -> HouseholdOnboarding(session.db, cloud, session.bootstrap, clock) },
-            importFlow = { session ->
-                LegacyImportFlow(cloud, {
-                    // Runs inside the import flow, after onboarding made the household.
-                    val hid = runBlocking { session.db.householdDao().firstId() ?: error("no household yet") }
-                    LegacyImporter(
-                        session.db, session.entries, session.bootstrap, session.points, hid, session.user.uid,
-                        TimeZone.currentSystemDefault(), clock, session.ids, session.user,
-                    )
-                }, session.db)
-            },
+            onboarding = services::onboarding,
+            importFlow = services::importFlow,
         )
     }
 
@@ -69,4 +62,22 @@ val appModule = module {
 
     workerOf(::DailyMaintenanceWorker)
     workerOf(::SyncWorker)
+
+    single { DebugController(get(), get(), get(), get(), get()) }
+}
+
+/** Builds the per-session onboarding and import pieces; shared by the session starter and the debug screen. */
+class SessionServices(private val cloud: CloudStore, private val clock: Clock) {
+    fun onboarding(session: AccountSession) = HouseholdOnboarding(session.db, cloud, session.bootstrap, clock)
+
+    fun importer(session: AccountSession, householdId: String) = LegacyImporter(
+        session.db, session.entries, session.bootstrap, session.points, householdId, session.user.uid,
+        TimeZone.currentSystemDefault(), clock, session.ids, session.user,
+    )
+
+    fun importFlow(session: AccountSession) = LegacyImportFlow(cloud, {
+        // Runs inside the import flow, after onboarding made the household.
+        val hid = runBlocking { session.db.householdDao().firstId() ?: error("no household yet") }
+        importer(session, hid)
+    }, session.db)
 }
