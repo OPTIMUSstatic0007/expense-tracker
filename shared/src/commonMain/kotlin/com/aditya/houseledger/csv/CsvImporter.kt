@@ -64,7 +64,7 @@ class CsvImporter(
         val records = CsvCodec.readRecords(text)
         val first = records.firstOrNull { it.fields.any(String::isNotBlank) }
         val oldHeaderAt = records.indexOfFirst { r -> r.fields.map { it.trim() }.take(OLD_HEADER.size) == OLD_HEADER }
-        val newFormat = first != null && first.fields.map { it.trim() } == EXPORT_COLUMNS
+        val newFormat = first != null && first.fields.map { it.trim() }.dropLastWhile { it.isEmpty() } == EXPORT_COLUMNS // Excel re-save may pad blanks
         if (!newFormat && oldHeaderAt < 0) throw UnrecognisedCsvFormat()
 
         points.create(PointKind.BEFORE_ACTION, "before import") // outside the transaction: VACUUM INTO cannot run in one
@@ -95,22 +95,22 @@ class CsvImporter(
                 if (id.isNotEmpty() && !seen.add(id)) { duplicates++; continue }
                 val kind = EntryKind.entries.firstOrNull { it.name == f.col(2).trim() } ?: throw InvalidEntry("kind")
                 val amount = parseSigned(f.col(3)) ?: throw InvalidEntry("amount")
-                val wallet = walletByName[f.col(4).trim().lowercase()] ?: throw InvalidEntry("wallet")
-                val toWallet = f.col(5).trim().takeIf { it.isNotEmpty() }
+                val wallet = walletByName[csvTextIn(f.col(4)).trim().lowercase()] ?: throw InvalidEntry("wallet")
+                val toWallet = csvTextIn(f.col(5)).trim().takeIf { it.isNotEmpty() }
                     ?.let { walletByName[it.lowercase()] ?: throw InvalidEntry("to wallet") }
-                val categoryName = f.col(6).trim()
+                val categoryName = csvTextIn(f.col(6)).trim()
                 val category = when {
                     categoryName.isNotEmpty() -> matcher.find(categoryName)
                         ?: createCategory(categoryName, if (kind == EntryKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE, matcher)
                     else -> null
                 }
-                val tagIds = f.col(9).split(' ').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.map { name ->
+                val tagIds = csvTextIn(f.col(9)).split(' ').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.map { name ->
                     tagByName.getOrPut(name.lowercase()) { createTag(name) }
                 }
                 entries.add(
                     EntryDraft(
                         kind = kind, amountPaise = amount, walletId = wallet.id, toWalletId = toWallet?.id,
-                        categoryId = category?.id, payee = f.col(7), note = f.col(8),
+                        categoryId = category?.id, payee = csvTextIn(f.col(7)), note = csvTextIn(f.col(8)),
                         occurredAt = occurredAt(f.col(0).trim(), f.col(1).trim()), tagIds = tagIds,
                         id = id.ifEmpty { null },
                     ),

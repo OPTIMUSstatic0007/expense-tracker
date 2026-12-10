@@ -19,6 +19,22 @@ internal fun paiseToPlainRupees(paise: Long): String {
     return (if (paise < 0) "-" else "") + digits.dropLast(2) + "." + digits.takeLast(2)
 }
 
+private const val FORMULA_TRIGGERS = "=+-@\t\r"
+
+/**
+ * Spreadsheet formula-injection guard for free-text columns: a value Excel/Sheets would read as a formula gets a
+ * leading `'`. A value that already starts with `'`s followed by a trigger is escaped too, so [csvTextIn] (which
+ * strips exactly one such `'`) always restores the original. Never applied to Amount/Date/Time/Kind/Id.
+ */
+internal fun csvTextOut(value: String): String = if (startsLikeFormula(value)) "'$value" else value
+
+/** Inverse of [csvTextOut]: strips one leading `'` only when what follows the run of quotes is a formula start. */
+internal fun csvTextIn(value: String): String =
+    if (value.startsWith("'") && startsLikeFormula(value)) value.substring(1) else value
+
+/** True if, after any leading `'` characters, the text starts with a formula trigger. */
+private fun startsLikeFormula(value: String): Boolean = value.trimStart('\'').firstOrNull()?.let { it in FORMULA_TRIGGERS } == true
+
 /** Writes the ledger (live entries only) in the HouseLedger CSV format that [CsvImporter] reads back. */
 class CsvExporter(
     private val db: HouseLedgerDatabase,
@@ -38,13 +54,13 @@ class CsvExporter(
             },
             e.kind.name,
             paiseToPlainRupees(e.amountPaise),
-            wallets[e.walletId].orEmpty(),
-            e.toWalletId?.let { wallets[it] }.orEmpty(),
-            e.categoryId?.let { categories[it] }.orEmpty(),
-            e.payee,
-            e.note,
-            tagsByEntry[e.id].orEmpty().mapNotNull { tagNames[it] }.sorted().joinToString(" ") { "#$it" },
-            members[e.createdBy] ?: e.createdBy,
+            csvTextOut(wallets[e.walletId].orEmpty()),
+            csvTextOut(e.toWalletId?.let { wallets[it] }.orEmpty()),
+            csvTextOut(e.categoryId?.let { categories[it] }.orEmpty()),
+            csvTextOut(e.payee),
+            csvTextOut(e.note),
+            csvTextOut(tagsByEntry[e.id].orEmpty().mapNotNull { tagNames[it] }.sorted().joinToString(" ") { "#$it" }),
+            csvTextOut(members[e.createdBy] ?: e.createdBy),
             e.id,
         )
         return CsvCodec.write(listOf(EXPORT_COLUMNS) + db.entryDao().getAliveBetween(fromDate, toDate).map(::row))

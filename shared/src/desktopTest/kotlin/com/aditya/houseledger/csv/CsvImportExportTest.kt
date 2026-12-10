@@ -182,4 +182,107 @@ class CsvImportExportTest {
         assertFailsWith<UnrecognisedCsvFormat> { importer().import("a,b\n1,2\n") }
         assertTrue(created.isEmpty())
     }
+
+    /**
+     * Byte-for-byte shape of old `ExportHelper.generateCsv`: LF endings, "Household Ledger Export" / "Export Date, ..." /
+     * "Period, ..." header, "Total ..." lines with a space after the comma, amounts from BigDecimal.valueOf(d).toPlainString()
+     * ("845.0", "19.99", "42000.0"; "0.00" for the unused side), and every text field quoted but only Notes has inner
+     * quotes doubled. An inner quote in Paid To/Category/Expense Type is therefore NOT escaped in real files.
+     */
+    private val realOldExport = "Household Ledger Export\n" +
+        "Export Date, 2026-11-20 10:15\n" +
+        "Period, All / All\n\n" +
+        "Total Cash Added, 42000.0\n" +
+        "Total Expenses, 864.99\n" +
+        "Remaining Balance, 41135.01\n\n" +
+        "Date,Entry Type,Category,Expense Type,Paid To,Notes,Debit,Credit,Balance\n" +
+        "\"2026-11-01\",\"Credit\",\"Salary\",\"\",\"Office\",\"\",0.00,42000.0,42000.0\n" +
+        "\"2026-11-02\",\"Debit\",\"Groceries\",\"UPI\",\"DMart\",\"Ration, \"\"oil\"\"\",845.0,0.00,41155.0\n" +
+        "\"2026-11-03\",\"Debit\",\"Groceries\",\"Cash\",\"Ram \"Sons\" Store\",\"\",19.99,0.00,41135.01\n"
+
+    @Test
+    fun importsRealOldExportHelperShape(): Unit = runBlocking {
+        ids = seedLedger(db, clock)
+        val report = importer().import(realOldExport)
+        assertEquals(3, report.imported)
+        assertEquals(emptyList(), report.rowsRejected)
+        val added = db.entryDao().getAll().filter { it.id.startsWith("imp") }
+        assertEquals(setOf(84500L, 4200000L, 1999L), added.map { it.amountPaise }.toSet())
+        assertEquals("Ration, \"oil\"", added.single { it.amountPaise == 84500L }.note)
+        assertEquals(EntryKind.INCOME, added.single { it.amountPaise == 4200000L }.kind)
+        // The unescaped inner quotes in Paid To are tolerated, not fatal: the closing quote ends the quoted part and the
+        // stray quote characters that follow are kept as text, so the payee reads `Ram Sons"" Store"` (lenient, lossy).
+        // The row and its amount still import, and column alignment is unaffected.
+        val quoted = added.single { it.amountPaise == 1999L }
+        assertEquals("2026-11-03", quoted.occurredDate)
+        assertTrue(quoted.payee.startsWith("Ram "))
+        assertEquals(ids.cash, quoted.walletId)
+    }
+
+    @Test
+    fun exportEscapesFormulaTextAndRoundTripsIt(): Unit = runBlocking {
+        ids = seedLedger(db, clock)
+        val repo = EntryRepository(db, clock, SeqIds("f"), fixtureUser, ids.householdId, fixtureZone)
+        val evil = repo.add(
+            EntryDraft(
+                kind = EntryKind.EXPENSE, amountPaise = 5_00, walletId = ids.cash, categoryId = ids.groceries,
+                payee = "=HYPERLINK(\"http://x\")", note = "-2+3", occurredAt = noonIst("2026-12-03"),
+            ),
+        )
+        val plusNote = repo.add(
+            EntryDraft(
+                kind = EntryKind.EXPENSE, amountPaise = 7_00, walletId = ids.cash, categoryId = ids.groceries,
+                payee = "'=already quoted", note = "@x\tTab", occurredAt = noonIst("2026-12-04"),
+            ),
+        )
+        val csv = CsvExporter(db, fixtureZone).export(null, null)
+        val rows = CsvCodec.read(csv)
+        val row = rows.single { it.last() == evil }
+        assertEquals("'=HYPERLINK(\"http://x\")", row[7])
+        assertEquals("'-2+3", row[8])
+        assertEquals("-50.00", rows.single { it.last() == ids.adjustmentEntry }[3]) // Amount never touched
+        assertEquals("EXPENSE", row[2])
+        assertEquals("''=already quoted", rows.single { it.last() == plusNote }[7])
+
+        val report = importer().import(csv)
+        assertEquals(0, report.imported)
+        assertEquals(10, report.duplicatesSkipped)
+
+        // Into a fresh ledger the original text comes back, not the escaped text.
+        val other = testDb()
+        try {
+            val seq = SeqIds("o")
+            val household = HouseholdBootstrap(other, clock, seq).ensure(fixtureUser)
+            val imp = CsvImporter(
+                other, EntryRepository(other, clock, seq, fixtureUser, household, fixtureZone),
+                HouseholdBootstrap(other, clock, seq), points, household, fixtureZone, clock, seq, fixtureUser,
+            )
+            assertEquals(10, imp.import(csv).imported)
+            assertEquals("=HYPERLINK(\"http://x\")", other.entryDao().getById(evil)!!.payee)
+            assertEquals("-2+3", other.entryDao().getById(evil)!!.note)
+            assertEquals("'=already quoted", other.entryDao().getById(plusNote)!!.payee)
+            assertEquals("@x\tTab", other.entryDao().getById(plusNote)!!.note)
+        } finally {
+            other.close()
+        }
+    }
+
+    @Test
+    fun csvTextEscapeIsOnlyForFormulaStarts() {
+        for (v in listOf("", "plain", "a=b", "'quoted", "#tag", "12.5")) assertEquals(v, csvTextOut(v))
+        for (v in listOf("=1", "+1", "-1", "@a", "\tx", "\rx", "'=x")) assertEquals(v, csvTextIn(csvTextOut(v)))
+        assertEquals("'=1", csvTextOut("=1"))
+        assertEquals("'quoted", csvTextIn("'quoted")) // not an escape: next char is not a trigger
+    }
+
+    @Test
+    fun newFormatHeaderToleratesTrailingBlankCells(): Unit = runBlocking {
+        ids = seedLedger(db, clock)
+        val csv = CsvExporter(db, fixtureZone).export(null, null).lines().mapIndexed { i, l ->
+            if (i == 0) l.trimEnd('\r') + ",\"\",\"\"\r" else l
+        }.joinToString("\n")
+        val report = importer().import(csv)
+        assertEquals(0, report.imported)
+        assertEquals(8, report.duplicatesSkipped)
+    }
 }
