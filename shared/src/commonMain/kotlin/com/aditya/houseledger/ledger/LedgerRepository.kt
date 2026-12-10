@@ -1,12 +1,15 @@
 package com.aditya.houseledger.ledger
 
 import com.aditya.houseledger.data.HouseLedgerDatabase
+import com.aditya.houseledger.data.WalletKind
 import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.money.monthRange
 import kotlinx.coroutines.flow.Flow
 
 data class MonthSummary(val spentPaise: Long, val addedPaise: Long)
 data class CategoryTotal(val categoryId: String, val totalPaise: Long)
+data class DayTotal(val date: String, val spentPaise: Long, val addedPaise: Long)
+data class WalletBalance(val walletId: String, val name: String, val kind: WalletKind, val balancePaise: Long)
 
 /** Totals and search, all computed by SQL over the full table (never over a loaded page). */
 class LedgerRepository(private val db: HouseLedgerDatabase) {
@@ -23,6 +26,15 @@ class LedgerRepository(private val db: HouseLedgerDatabase) {
 
     suspend fun categorySpend(fromDate: String, toDate: String): List<CategoryTotal> =
         dao.categorySpend(fromDate, toDate)
+
+    suspend fun walletBalances(): List<WalletBalance> = dao.walletBalances()
+
+    suspend fun entriesPage(beforeAt: Long, beforeId: String, limit: Int): List<EntryEntity> =
+        dao.entriesPage(beforeAt, beforeId, limit)
+
+    suspend fun dayTotals(dates: List<String>): List<DayTotal> = if (dates.isEmpty()) emptyList() else dao.dayTotals(dates)
+
+    fun observeChanges(): Flow<Int> = dao.observeChanges()
 
     fun search(filter: EntryFilter): Flow<List<EntryEntity>> = dao.search(buildEntrySearchQuery(filter))
 }

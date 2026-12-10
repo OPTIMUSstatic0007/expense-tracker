@@ -8,7 +8,9 @@ import com.aditya.houseledger.data.entities.CategoryEntity
 import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.EntryTagEntity
 import com.aditya.houseledger.ledger.CategoryTotal
+import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.MonthSummary
+import com.aditya.houseledger.ledger.WalletBalance
 import kotlinx.coroutines.flow.Flow
 
 /** Read-only aggregates over the FULL entries table. Every total is one SQL statement; deleted rows never count. */
@@ -49,6 +51,41 @@ interface LedgerDao {
            GROUP BY categoryId ORDER BY totalPaise DESC, categoryId""",
     )
     suspend fun categorySpend(fromDate: String, toDate: String): List<CategoryTotal>
+
+    /** Live, non-archived wallets with their balance (Plan 1's rule: opening + income - expense +/- transfers + adjustments). */
+    @Query(
+        """SELECT w.id AS walletId, w.name AS name, w.kind AS kind,
+                  w.openingBalancePaise + COALESCE((SELECT SUM(CASE
+                      WHEN e.walletId = w.id THEN
+                          CASE e.kind WHEN 'INCOME' THEN e.amountPaise WHEN 'EXPENSE' THEN -e.amountPaise
+                                      WHEN 'TRANSFER' THEN -e.amountPaise WHEN 'ADJUSTMENT' THEN e.amountPaise ELSE 0 END
+                      WHEN e.kind = 'TRANSFER' AND e.toWalletId = w.id THEN e.amountPaise
+                      ELSE 0 END)
+                  FROM entries e WHERE e.deletedAt IS NULL AND (e.walletId = w.id OR e.toWalletId = w.id)), 0) AS balancePaise
+           FROM wallets w WHERE w.archived = 0 AND w.deletedAt IS NULL ORDER BY w.sortOrder, w.name""",
+    )
+    suspend fun walletBalances(): List<WalletBalance>
+
+    /** Keyset page: alive rows strictly before (beforeAt, beforeId) in `occurredAt DESC, id DESC` order. */
+    @Query(
+        """SELECT * FROM entries WHERE deletedAt IS NULL
+           AND (occurredAt < :beforeAt OR (occurredAt = :beforeAt AND id < :beforeId))
+           ORDER BY occurredAt DESC, id DESC LIMIT :limit""",
+    )
+    suspend fun entriesPage(beforeAt: Long, beforeId: String, limit: Int): List<EntryEntity>
+
+    /** Spent (expenses) and added (income) per day over every alive row of those days; transfers and adjustments excluded. */
+    @Query(
+        """SELECT occurredDate AS date,
+                  COALESCE(SUM(CASE WHEN kind = 'EXPENSE' THEN amountPaise ELSE 0 END), 0) AS spentPaise,
+                  COALESCE(SUM(CASE WHEN kind = 'INCOME' THEN amountPaise ELSE 0 END), 0) AS addedPaise
+           FROM entries WHERE deletedAt IS NULL AND occurredDate IN (:dates) GROUP BY occurredDate""",
+    )
+    suspend fun dayTotals(dates: List<String>): List<DayTotal>
+
+    /** Emits on every write to entries or wallets (Room invalidation); the value itself is meaningless. */
+    @Query("SELECT (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM wallets)")
+    fun observeChanges(): Flow<Int>
 
     @RawQuery(observedEntities = [EntryEntity::class, EntryTagEntity::class, CategoryEntity::class])
     fun search(query: RoomRawQuery): Flow<List<EntryEntity>>
