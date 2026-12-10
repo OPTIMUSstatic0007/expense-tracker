@@ -1,0 +1,226 @@
+package com.aditya.houseledger.backup.restore
+
+import com.aditya.houseledger.backup.points.PointKind
+import com.aditya.houseledger.backup.points.RestorePoint
+import com.aditya.houseledger.backup.points.RestorePointManager
+import com.aditya.houseledger.backup.points.RestorePoints
+import com.aditya.houseledger.backup.snapshot.BackupSnapshot
+import com.aditya.houseledger.backup.snapshot.SnapshotExporter
+import com.aditya.houseledger.core.Clock
+import com.aditya.houseledger.data.DatabaseFactory
+import com.aditya.houseledger.data.EntryKind
+import com.aditya.houseledger.data.HistoryReason
+import com.aditya.houseledger.data.HouseLedgerDatabase
+import com.aditya.houseledger.entries.EntryDraft
+import com.aditya.houseledger.entries.EntryRepository
+import com.aditya.houseledger.ledger.LedgerRepository
+import com.aditya.houseledger.testing.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+
+class RestoreEngineTest {
+    private lateinit var root: File
+    private lateinit var db: HouseLedgerDatabase
+    private lateinit var ids: Ids
+    private val base = noonIst("2026-12-10")
+    private val hour = 3_600_000L
+    private val clock = FixedClock(base)
+
+    @BeforeTest
+    fun setUp() {
+        root = createTempDirectory("re").toFile()
+        val dbDir = File(root, "db").also { it.mkdirs() }
+        db = testDb(File(dbDir, "main.db"))
+        points = RestorePointManager(db, DatabaseFactory(dbDir), File(root, "points").path, clock, SeqIds("p"), fixtureZone)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        db.close()
+        root.deleteRecursively()
+    }
+
+    private lateinit var points: RestorePoints
+
+    private fun repo(db: HouseLedgerDatabase = this.db, clock: Clock = this.clock) =
+        EntryRepository(db, clock, SeqIds("t"), fixtureUser, ids.householdId, fixtureZone)
+
+    private fun engine(
+        db: HouseLedgerDatabase = this.db,
+        points: RestorePoints = this.points,
+        entries: EntryRepository = repo(db),
+    ) = RestoreEngine(db, entries, points, clock, fixtureUser)
+
+    private suspend fun snapshot() = SnapshotExporter(db).export("test", clock)
+
+    private class Scenario(val snapshot: BackupSnapshot, val c: String)
+
+    /** Snapshot taken, then: A deleted, B's note edited, C added; the snapshot's D is newer than local. */
+    private suspend fun scenario(): Scenario {
+        ids = seedLedger(db, clock)
+        val snap = snapshot()
+        clock.now = base + hour
+        val r = repo()
+        r.softDelete(ids.dmartExpense)
+        r.update(db.entryDao().getById(ids.milkExpense)!!.let { it.copy(note = "local edit") })
+        val c = r.add(
+            EntryDraft(
+                kind = EntryKind.EXPENSE, amountPaise = 10_00, walletId = ids.cash, categoryId = ids.groceries,
+                occurredAt = noonIst("2026-12-10"), note = "C",
+            ),
+        )
+        clock.now = base + 2 * hour
+        val restoreNow = clock.now
+        val d = snap.entries.single { it.id == ids.electricityExpense }
+        val changedD = d.copy(note = "from backup", sync = d.sync.copy(editedAt = restoreNow + hour))
+        return Scenario(snap.copy(entries = snap.entries.map { if (it.id == d.id) changedD else it }), c)
+    }
+
+    @Test
+    fun mergeRestoresDeletedAndEditedRows() = runBlocking {
+        val s = scenario()
+        val result = engine().apply(s.snapshot, RestoreMode.MERGE)
+
+        val a = db.entryDao().getById(ids.dmartExpense)!!
+        assertNull(a.sync.deletedAt)
+        assertTrue(a.sync.dirty)
+        assertEquals(clock.now, a.sync.editedAt)
+        assertEquals("local edit", db.entryDao().getById(ids.milkExpense)!!.note)
+        assertEquals("from backup", db.entryDao().getById(ids.electricityExpense)!!.note)
+        assertNull(db.entryDao().getById(s.c)!!.sync.deletedAt)
+        assertEquals(1, result.added)
+        assertEquals(1, result.replaced)
+        assertEquals(0, result.softDeleted)
+        assertEquals(7, result.unchanged)
+        // History kept for the overwritten and revived rows.
+        assertTrue(repo().historyOf(ids.electricityExpense).any { it.reason == HistoryReason.RESTORE })
+        assertTrue(repo().historyOf(ids.dmartExpense).any { it.reason == HistoryReason.RESTORE })
+    }
+
+    @Test
+    fun replaceSoftDeletesRowsMissingFromBackup() = runBlocking {
+        val s = scenario()
+        val result = engine().apply(s.snapshot, RestoreMode.REPLACE)
+
+        val c = db.entryDao().getById(s.c)!!
+        assertEquals(clock.now, c.sync.deletedAt)
+        assertTrue(c.sync.dirty)
+        assertEquals(1, result.softDeleted)
+        assertEquals(1, result.added)
+        assertEquals(1, result.replaced)
+        assertTrue(repo().observeRecentlyDeleted().first().any { it.id == s.c })
+        assertTrue(repo().historyOf(s.c).any { it.reason == HistoryReason.RESTORE })
+    }
+
+    @Test
+    fun restoreMakesBeforePointFirst() = runBlocking {
+        val s = scenario()
+        val before = points.list().size
+        val result = engine().apply(s.snapshot, RestoreMode.MERGE)
+        val list = points.list()
+        assertEquals(before + 1, list.size)
+        val p = list.single { it.id == result.beforeRestorePointId }
+        assertEquals(PointKind.BEFORE_ACTION, p.kind)
+        assertEquals("before restore", p.label)
+    }
+
+    @Test
+    fun failedPointLeavesDatabaseUntouched() = runBlocking {
+        val s = scenario()
+        val failing = object : RestorePoints {
+            override suspend fun create(kind: PointKind, label: String): RestorePoint = throw java.io.IOException("disk full")
+            override suspend fun list() = emptyList<RestorePoint>()
+        }
+        val before = snapshot()
+        assertFailsWith<java.io.IOException> { engine(points = failing).apply(s.snapshot, RestoreMode.REPLACE) }
+        assertEquals(before.entries.toSet(), snapshot().entries.toSet())
+        assertTrue(db.entryHistoryDao().getByEntry(ids.dmartExpense).none { it.reason == HistoryReason.RESTORE })
+    }
+
+    @Test
+    fun midApplyFailureRollsEverythingBack() = runBlocking {
+        val s = scenario()
+        // Also change a wallet in the backup so a non-entry row is written before the entries.
+        val w = s.snapshot.wallets.first()
+        val newer = s.snapshot.wallets.map {
+            if (it.id == w.id) it.copy(name = "Renamed", sync = it.sync.copy(editedAt = clock.now + hour)) else it
+        }
+        val snap = s.snapshot.copy(wallets = newer)
+        // The entry repository fails on its second write, after a wallet and one entry are already written.
+        var calls = 0
+        val flaky = object : Clock {
+            override fun nowMs(): Long = if (++calls >= 2) error("boom") else clock.nowMs()
+        }
+        val before = snapshot()
+        val historyBefore = db.entryHistoryDao().getByEntry(ids.dmartExpense).size
+
+        assertFailsWith<IllegalStateException> { engine(entries = repo(clock = flaky)).apply(snap, RestoreMode.REPLACE) }
+
+        val after = snapshot()
+        assertEquals(before.entries.toSet(), after.entries.toSet())
+        assertEquals(before.wallets.toSet(), after.wallets.toSet())
+        assertEquals(before.entryTags.toSet(), after.entryTags.toSet())
+        assertEquals(historyBefore, db.entryHistoryDao().getByEntry(ids.dmartExpense).size)
+        assertTrue(db.entryHistoryDao().getByEntry(ids.electricityExpense).none { it.reason == HistoryReason.RESTORE })
+    }
+
+    @Test
+    fun previewNumbers() = runBlocking {
+        ids = seedLedger(db, clock)
+        val p = engine().preview(snapshot())
+        assertEquals(8, p.entryCount)
+        assertEquals(1, p.deletedCount)
+        assertEquals("2023-11-15", p.firstDate)
+        assertEquals("2027-01-02", p.lastDate)
+        assertEquals(44_58_300L, p.totalBalancePaise)
+        assertEquals(ids.householdId, p.householdId)
+    }
+
+    @Test
+    fun previewBalanceMatchesSqlBalance() = runBlocking {
+        val s = scenario()
+        val live = snapshot()
+        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(live).totalBalancePaise)
+        assertEquals(LedgerRepository(db).totalBalance(), engine().preview(s.snapshot.copy(entries = live.entries)).totalBalancePaise)
+    }
+
+    @Test
+    fun refusesOtherHouseholdBeforeTakingAPoint() = runBlocking {
+        val s = scenario()
+        val other = s.snapshot.copy(manifest = s.snapshot.manifest.copy(householdId = "someone-else"))
+        val before = snapshot()
+        val pointsBefore = points.list().size
+        val e = assertFailsWith<IllegalStateException> { engine().apply(other, RestoreMode.REPLACE) }
+        assertEquals("different household", e.message)
+        assertEquals(before.entries.toSet(), snapshot().entries.toSet())
+        assertEquals(pointsBefore, points.list().size)
+    }
+
+    @Test
+    fun restoresOntoFreshInstall() = runBlocking {
+        ids = seedLedger(db, clock)
+        val snap = snapshot()
+        val fresh = testDb()
+        try {
+            val stub = object : RestorePoints {
+                override suspend fun create(kind: PointKind, label: String) =
+                    RestorePoint("pt", kind, label, clock.nowMs(), "pt.db", true, 1)
+                override suspend fun list() = emptyList<RestorePoint>()
+            }
+            val result = engine(db = fresh, points = stub).apply(snap, RestoreMode.REPLACE)
+            assertEquals(9, result.added)
+            assertEquals(0, result.softDeleted)
+            val restored = SnapshotExporter(fresh).export("test", clock)
+            assertEquals(snap.household, restored.household)
+            assertEquals(snap.entries.map { it.id }.toSet(), restored.entries.map { it.id }.toSet())
+            assertEquals(snap.wallets.map { it.id }.toSet(), restored.wallets.map { it.id }.toSet())
+            assertEquals(snap.entryTags.toSet(), restored.entryTags.toSet())
+            assertEquals(LedgerRepository(db).totalBalance(), LedgerRepository(fresh).totalBalance())
+        } finally {
+            fresh.close()
+        }
+    }
+}
