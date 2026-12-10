@@ -172,7 +172,7 @@ class EntryRepository(
             }
             EntryKind.TRANSFER -> {
                 if (amount <= 0) throw InvalidEntry("Amount must be greater than zero")
-                if (toWalletId == null || toWalletId == walletId) throw InvalidEntry("Transfer needs a different destination wallet")
+                if (toWalletId.isNullOrBlank() || toWalletId == walletId) throw InvalidEntry("Transfer needs a different destination wallet")
             }
             EntryKind.ADJUSTMENT -> if (amount == 0L) throw InvalidEntry("Adjustment amount cannot be zero")
         }

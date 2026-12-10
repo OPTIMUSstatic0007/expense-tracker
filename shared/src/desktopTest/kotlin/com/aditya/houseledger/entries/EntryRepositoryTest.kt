@@ -70,6 +70,8 @@ class EntryRepositoryTest {
         val transfer = expense().copy(kind = EntryKind.TRANSFER, categoryId = null)
         assertFailsWith<InvalidEntry> { f.repo.add(transfer.copy(toWalletId = "w1")) }
         assertFailsWith<InvalidEntry> { f.repo.add(transfer.copy(toWalletId = null)) }
+        assertFailsWith<InvalidEntry> { f.repo.add(transfer.copy(toWalletId = "")) }
+        assertFailsWith<InvalidEntry> { f.repo.add(transfer.copy(toWalletId = "  ")) }
         f.repo.add(transfer.copy(toWalletId = "w2"))
         val adj = expense().copy(kind = EntryKind.ADJUSTMENT, categoryId = null)
         assertFailsWith<InvalidEntry> { f.repo.add(adj.copy(amountPaise = 0)) }
