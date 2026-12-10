@@ -1,5 +1,7 @@
 package com.aditya.houseledger.session
 
+import com.aditya.houseledger.backup.points.RestorePoint
+import com.aditya.houseledger.backup.points.RestorePoints
 import com.aditya.houseledger.legacy.LEGACY_FIRST_IMPORT_KEY
 import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.legacy.LegacyTransaction
@@ -138,6 +140,45 @@ class SessionStartTest {
         auth.state.value = a
         await("open") { sessions.current.value?.user?.uid == "uA" }
         await("cleared") { st.lastError.value == null }
+    }
+
+    @Test
+    fun signInCreatesDailyRestorePoint(): Unit = runBlocking {
+        starter()
+        auth.state.value = a
+        await("point") { sessions.current.value?.points?.list()?.isNotEmpty() == true }
+    }
+
+    @Test
+    fun dailyPointFailureStillOnboardsAndImports(): Unit = runBlocking {
+        fake.legacy["uA"] = listOf(legacyTx("t1"))
+        val real = testSessionManager(dir, clock, fake)
+        val failing = SessionManager { u ->
+            val s = real.signIn(u)
+            AccountSession(
+                s.user, s.db, s.entries, s.ledger,
+                object : RestorePoints by s.points {
+                    override suspend fun createDailyIfMissing(): RestorePoint? = throw IllegalStateException("disk full")
+                },
+                s.bootstrap, s.clock, s.ids, fake,
+            )
+        }
+        val st = SessionStarter(
+            auth, failing,
+            onboarding = { s -> HouseholdOnboarding(s.db, fake, s.bootstrap, clock) },
+            importFlow = { s ->
+                LegacyImportFlow(fake, {
+                    val hid = runBlocking { s.db.householdDao().firstId()!! }
+                    LegacyImporter(s.db, s.entries, s.bootstrap, s.points, hid, s.user.uid, fixtureZone, clock, SeqIds("imp"), s.user)
+                }, s.db)
+            },
+        )
+        st.start(scope)
+        auth.state.value = a
+        await("imported") { failing.current.value?.db?.syncStateDao()?.getByKey(LEGACY_FIRST_IMPORT_KEY) != null }
+        assertTrue(st.lastError.value!!.contains("disk full"))
+        assertNotNull(failing.current.value!!.db.householdDao().firstId())
+        runBlocking { failing.signOut(); real.signOut() }
     }
 
     @Test

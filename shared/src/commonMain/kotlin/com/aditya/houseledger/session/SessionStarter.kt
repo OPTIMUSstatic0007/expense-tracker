@@ -60,6 +60,14 @@ class SessionStarter(
         }
         try {
             val session = sessions.signIn(user)
+            // The daily restore point must not block onboarding or import; a failure is recorded and the run goes on.
+            try {
+                session.points.createDailyIfMissing()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error.value = "Daily restore point failed: ${e.message ?: e::class.simpleName}"
+            }
             onboarding(session).resolve(user)
             session.engine.syncOnce()
             importFlow(session).runIfFirstTime(user)
