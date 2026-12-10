@@ -18,6 +18,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -62,7 +63,8 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
         collection(hid, collection)
             .whereGreaterThan("updatedAt", Timestamp(sinceMs / 1000, ((sinceMs % 1000) * 1_000_000).toInt()))
             .orderBy("updatedAt", Query.Direction.ASCENDING)
-            .get().await()
+            // Server only: an offline get() would quietly return the cache and the run would count as a success.
+            .get(Source.SERVER).await()
             .documents.map { FirestoreJson.fromSnapshot(it) }
 
     /**
@@ -124,7 +126,8 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
     }
 
     override suspend fun readUserProfile(uid: String): UserProfile? {
-        val s = firestore.collection("users").document(uid).get().await()
+        // Server only: onboarding decides from this whether to create a household, so a stale cache must not answer.
+        val s = firestore.collection("users").document(uid).get(Source.SERVER).await()
         if (!s.exists()) return null
         // Only our own fields: the old app stores others in the same doc.
         val name = s.getString("displayName") ?: return null
@@ -149,7 +152,8 @@ class FirestoreCloudStore(private val firestore: FirebaseFirestore) : CloudStore
         collection(hid, collection).whereEqualTo("deletedAt", null).count().get(AggregateSource.SERVER).await().count
 
     override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> =
-        firestore.collection("users").document(uid).collection("transactions").get().await().documents.map { d ->
+        // Server only: an offline read of the cache would import an incomplete history without any error.
+        firestore.collection("users").document(uid).collection("transactions").get(Source.SERVER).await().documents.map { d ->
             LegacyTransaction(
                 id = d.id,
                 amount = FirestoreJson.double(d.get("amount")) ?: 0.0,

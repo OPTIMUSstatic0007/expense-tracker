@@ -206,6 +206,24 @@ class FirestoreCloudStoreTest {
     }
 
     @Test
+    fun pullSinceFailsOffline() = runBlocking {
+        store.push(hid, CloudCollection.WALLETS, "w1", wallet("Cash", 10)) { false }
+        store.writeUserProfile(UserProfile(uid, "Me", hid, 1L))
+        // Warm the cache, so a default-source read would answer from it without an error.
+        assertEquals(1, store.pullSince(hid, CloudCollection.WALLETS, 0).size)
+        assertNotNull(store.readUserProfile(uid))
+        store.readLegacyTransactions(uid)
+        firestore.disableNetwork().await()
+        try {
+            assertTrue(runCatching { store.pullSince(hid, CloudCollection.WALLETS, 0) }.isFailure)
+            assertTrue(runCatching { store.readUserProfile(uid) }.isFailure)
+            assertTrue(runCatching { store.readLegacyTransactions(uid) }.isFailure)
+        } finally {
+            firestore.enableNetwork().await()
+        }
+    }
+
+    @Test
     fun userProfileRoundTrips() = runBlocking {
         assertNull(store.readUserProfile(uid))
         val p = UserProfile(uid, "Aditya", hid, 5_000L)
