@@ -28,3 +28,4 @@ node_modules/
 google-services.json
 **/google-services.json
 local.properties
+tools/legacy-dump/service-account.json

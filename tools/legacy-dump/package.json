@@ -1,0 +1,13 @@
+{
+  "name": "legacy-dump",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only JSON safety copy of the legacy HouseLedger Firestore transactions",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "firebase-admin": "14.6.0"
+  }
+}
