@@ -134,6 +134,19 @@ class AddEntrySheetTest {
         assertEquals(1, haptics.confirms)
     }
 
+    @Test fun saveIsDisabledOnceSavedSoADoubleTapWritesOnce() = runComposeUiTest {
+        val s = session()
+        val v = vm(s)
+        show(v)
+        type("845")
+        onNodeWithText("Groceries", substring = true).performClick()
+        onNodeWithTag("save").performClick()
+        waitUntil(timeoutMillis = 10_000L) { v.ui.value.saved }
+        runCatching { onNodeWithTag("save").performClick() }
+        waitUntil(timeoutMillis = 10_000L) { count("add-sheet") == 0 }
+        assertEquals(1, runBlocking { s.db.entryDao().getAll().size })
+    }
+
     @Test fun missingCategoryShowsInlineError() = runComposeUiTest {
         val s = session()
         show(vm(s))

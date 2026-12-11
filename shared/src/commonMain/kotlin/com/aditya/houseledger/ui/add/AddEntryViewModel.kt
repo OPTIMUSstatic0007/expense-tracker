@@ -13,6 +13,7 @@ import com.aditya.houseledger.entries.EntryDraft
 import com.aditya.houseledger.money.toOccurredDate
 import com.aditya.houseledger.session.AccountSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,8 @@ data class AddEntryUi(
     val categories: List<CategoryEntity> = emptyList(),
     val wallets: List<WalletEntity> = emptyList(),
     val saving: Boolean = false,
+    /** Latched once the entry is written; the sheet is on its way out and nothing may be saved again. */
+    val saved: Boolean = false,
     /** Plain-language message when loading or saving failed. */
     val error: String? = null,
     /** True when the entry being edited cannot be edited on this sheet (a balance adjustment, or it no longer exists). */
@@ -145,32 +148,39 @@ class AddEntryViewModel(
      */
     suspend fun save(): Boolean {
         val form = _ui.value.form
-        if (_ui.value.saving || _ui.value.loading || _ui.value.cannotEdit) return false
+        if (_ui.value.saved || _ui.value.saving || _ui.value.loading || _ui.value.cannotEdit) return false
         val errors = form.validate()
         if (errors.isNotEmpty()) {
             edit { it.withErrors(errors) }
             return false
         }
         _ui.update { it.copy(saving = true, error = null) }
-        return try {
+        // The write runs in viewModelScope, so a caller that leaves the composition (rotation) cannot interrupt it
+        // halfway and leave the user free to save the same entry again.
+        return viewModelScope.async { persist(form) }.await()
+    }
+
+    private suspend fun persist(form: AddEntryState): Boolean {
+        try {
             write(form)
-            // The entry exists now, so from here on the save has succeeded whatever happens to the remembered wallet.
-            try {
-                rememberWallet(form.walletId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Only the next default wallet is lost.
-            }
-            _ui.update { it.copy(saving = false) }
-            true
         } catch (e: CancellationException) {
             _ui.update { it.copy(saving = false) }
             throw e
         } catch (e: Exception) {
             _ui.update { it.copy(saving = false, error = "Couldn't save this entry. Try again.") }
-            false
+            return false
         }
+        // The entry exists now: latch, so no further save can write it again, whatever happens next.
+        _ui.update { it.copy(saved = true) }
+        try {
+            rememberWallet(form.walletId)
+        } catch (e: CancellationException) {
+            // Only the next default wallet is lost; the save itself succeeded.
+        } catch (e: Exception) {
+            // Only the next default wallet is lost.
+        }
+        _ui.update { it.copy(saving = false) }
+        return true
     }
 
     private suspend fun write(form: AddEntryState) {

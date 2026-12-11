@@ -16,6 +16,7 @@ import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -147,6 +148,36 @@ class AddEntryViewModelTest {
         assertNull(v.ui.value.error)
         assertEquals(1, s.db.entryDao().getAll().size)
         assertFalse(v.ui.value.saving)
+    }
+
+    @Test fun secondSaveAfterASuccessfulOneIsRefusedAndWritesNothing() = runBlocking {
+        val s = session()
+        val v = vm(s)
+        v.ready()
+        v.typeAmount("120")
+        v.setCategory(s.db.categoryDao().getAll().first { it.name == "Groceries" }.id)
+        assertTrue(v.save())
+        assertTrue(v.ui.value.saved)
+        assertFalse(v.save())
+        assertEquals(1, s.db.entryDao().getAll().size)
+    }
+
+    @Test fun cancellingTheCallerAfterTheWriteStillLatchesAndRefusesAnotherSave() = runBlocking {
+        val s = session()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val v = vm(s, remember = { gate.await() })
+        v.ready()
+        v.typeAmount("120")
+        v.setCategory(s.db.categoryDao().getAll().first { it.name == "Groceries" }.id)
+        val caller = kotlinx.coroutines.GlobalScope.launch { v.save() }
+        withTimeout(20_000) { v.ui.first { it.saved } }
+        caller.cancel()
+        caller.join()
+        gate.complete(Unit)
+        withTimeout(20_000) { v.ui.first { !it.saving } }
+        assertTrue(v.ui.value.saved)
+        assertFalse(v.save())
+        assertEquals(1, s.db.entryDao().getAll().size)
     }
 
     @Test fun transferSavesWithoutCategory() = runBlocking {
