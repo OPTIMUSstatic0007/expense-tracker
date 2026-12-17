@@ -19,7 +19,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +40,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import com.aditya.houseledger.ui.components.EmptyState
 import com.aditya.houseledger.ui.components.EntryTransition
 import com.aditya.houseledger.ui.components.LocalEntryTransition
@@ -69,7 +68,8 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
     val tab = Tab.entries[tabIndex]
-    val pushed = remember { mutableStateListOf<Route>() }
+    // Held by the session stores, so a rotation on a pushed screen comes back to it; sign-out clears it.
+    val pushed = stores.pushedRoutes
     var debugOpen by remember { mutableStateOf(false) }
     // Saved, so a rotation with the sheet open comes back to the same form.
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -82,8 +82,9 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     BackHandler(enabled = !sheetOpen && debugOpen) { debugOpen = false }
     BackHandler(enabled = !sheetOpen && !debugOpen && pushed.isNotEmpty(), onBack = pop)
     BackHandler(enabled = !sheetOpen && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
-    // A pushed screen's view model stops observing the database once the stack is back at a tab.
-    LaunchedEffect(pushed.isEmpty()) { if (pushed.isEmpty()) stores.releasePushed() }
+    // A pushed screen's view model stops observing the database once the stack is back at a tab. That happens when the
+    // last pushed screen leaves the composition (see PushedContent), not when the stack empties: the leaving screen is
+    // still composed for its exit fade and must not be handed a fresh store.
 
     val motion = LocalMotion.current
     val screen: Screen = when {
@@ -168,6 +169,7 @@ private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.Ent
 
 @Composable
 private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit) {
+    DisposableEffect(stores) { onDispose { stores.releasePushedIfIdle() } }
     when (route) {
         is Route.EntryDetail -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "entry-${route.id}") { EntryDetailViewModel(session, route.id) }

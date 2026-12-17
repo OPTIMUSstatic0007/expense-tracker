@@ -1,5 +1,6 @@
 package com.aditya.houseledger.ui.nav
 
+import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -21,6 +22,16 @@ class SessionStores : ViewModel() {
     private var sheet: ViewModelStoreOwner? = null
     private var pushedStore: ViewModelStore? = null
     private var pushed: ViewModelStoreOwner? = null
+
+    /**
+     * The screens pushed over the tabs, oldest first. Held here (not in the composition) so a rotation on a pushed
+     * screen comes back to it, together with that screen's view model. Emptied by [clear], which sign-out and a
+     * change of account both run.
+     */
+    val pushedRoutes = mutableStateListOf<Route>()
+
+    /** True while a pushed-screen store exists. */
+    internal val hasPushedStore: Boolean get() = pushedStore != null
 
     /** The owner for [uid]'s screens. The same instance comes back until the uid changes or [clear] runs. */
     fun ownerFor(uid: String): ViewModelStoreOwner {
@@ -68,8 +79,18 @@ class SessionStores : ViewModel() {
         pushed = null
     }
 
+    /**
+     * Called when a pushed screen leaves the composition (after its exit animation). Releases the pushed store only if
+     * nothing is pushed any more, so moving from one pushed screen to another keeps the store, and a screen that is
+     * still fading out can keep using it until it is gone.
+     */
+    fun releasePushedIfIdle() {
+        if (pushedRoutes.isEmpty()) releasePushed()
+    }
+
     /** Stops every screen view model of the current account. */
     fun clear() {
+        pushedRoutes.clear()
         releaseSheet()
         releasePushed()
         store?.clear()

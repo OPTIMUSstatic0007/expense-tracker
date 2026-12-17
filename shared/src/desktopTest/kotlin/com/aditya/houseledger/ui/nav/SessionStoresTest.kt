@@ -3,6 +3,7 @@ package com.aditya.houseledger.ui.nav
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -43,6 +44,11 @@ private class Probe : ViewModel() {
 
 private object Quiet : PlatformUi {
     override val reducedMotion = true
+    override fun dynamicLightAccent(): Color? = null
+}
+
+private object Animated : PlatformUi {
+    override val reducedMotion = false
     override fun dynamicLightAccent(): Color? = null
 }
 
@@ -143,5 +149,85 @@ class SessionStoresTest {
 
         stores.clear() // sign-out
         assertTrue(runCatching { homeOf("uA") }.isFailure)
+    }
+
+    private fun newStores(host: Host) = ViewModelProvider.create(host, object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = SessionStores() as T
+    })[SessionStores::class]
+
+    @Test fun pushedStackSurvivesRotationAndIsClearedBySignOutAndAccountSwitch() = runComposeUiTest {
+        val a = runBlocking { sessions.signIn(SignedInUser("uA", "Asha", "a@example.com")) }
+        runBlocking { seedLedger(a.db, clock) }
+        val host = newHost()
+        val stores = newStores(host)
+        val round = androidx.compose.runtime.mutableStateOf(0)
+        setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides host) {
+                HouseLedgerTheme(ThemeMode.LIGHT, Quiet, systemDark = false) {
+                    androidx.compose.runtime.key(round.value) { AppNav(a, stores) }
+                }
+            }
+        }
+        waitForIdle()
+        stores.pushedRoutes.add(Route.RecentlyDeleted)
+        waitForIdle()
+        onNodeWithText("Recently deleted").assertExists()
+        val vm = ViewModelProvider.create(stores.pushedOwner(), object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T = error("must exist")
+        })["recently-deleted", com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel::class]
+
+        round.value = 1 // rotation: the whole composition is rebuilt over the same host
+        waitForIdle()
+        assertEquals(listOf<Route>(Route.RecentlyDeleted), stores.pushedRoutes.toList())
+        onNodeWithText("Recently deleted").assertExists() // still on the pushed screen, not back on Home
+        assertTrue(stores.hasPushedStore)
+        assertSame(vm, ViewModelProvider.create(stores.pushedOwner(), object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T = error("must be reused")
+        })["recently-deleted", com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel::class])
+
+        stores.clear() // sign-out
+        assertTrue(stores.pushedRoutes.isEmpty())
+        stores.pushedRoutes.add(Route.Settings)
+        stores.ownerFor("uB") // another account takes over
+        assertTrue(stores.pushedRoutes.isEmpty())
+    }
+
+    @Test fun pushedStoreIsReleasedOnlyAfterTheExitFadeAndNotRecreated() = runComposeUiTest {
+        val a = runBlocking { sessions.signIn(SignedInUser("uA", "Asha", "a@example.com")) }
+        val ids = runBlocking { seedLedger(a.db, clock) }
+        val host = newHost()
+        val stores = newStores(host)
+        setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides host) {
+                HouseLedgerTheme(ThemeMode.LIGHT, Animated, systemDark = false) { AppNav(a, stores) }
+            }
+        }
+        waitForIdle()
+        stores.pushedRoutes.add(Route.EntryDetail(ids.dmartExpense))
+        waitForIdle()
+        assertTrue(stores.hasPushedStore)
+
+        mainClock.autoAdvance = false
+        stores.pushedRoutes.removeAt(stores.pushedRoutes.lastIndex) // back
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        // The detail is still fading out: its view model must still be there, not released and not replaced.
+        assertTrue(stores.hasPushedStore)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        mainClock.advanceTimeBy(2_000)
+        waitForIdle()
+        assertTrue(!stores.hasPushedStore)
+    }
+
+    @Test fun releaseIfIdleKeepsTheStoreWhileSomethingIsPushed() {
+        val stores = SessionStores()
+        val vm = probe(stores.pushedOwner())
+        stores.pushedRoutes.add(Route.Settings)
+        stores.releasePushedIfIdle()
+        assertTrue(!vm.cleared && stores.hasPushedStore)
+        stores.pushedRoutes.clear()
+        stores.releasePushedIfIdle()
+        assertTrue(vm.cleared && !stores.hasPushedStore)
     }
 }
