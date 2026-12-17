@@ -53,6 +53,7 @@ import com.aditya.houseledger.ui.home.HomeTab
 import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
+import com.aditya.houseledger.ui.insights.InsightsTab
 import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
 import com.aditya.houseledger.ui.settings.MoreScreen
 
@@ -216,7 +217,7 @@ private fun TabContent(
         Box(Modifier.weight(1f)) {
             when (tab) {
                 Tab.Home -> Unit
-                Tab.Insights -> EmptyState("Nothing to show yet", "Charts for your spending will show up here.")
+                Tab.Insights -> InsightsTab(session)
                 Tab.Budgets -> BudgetsPlaceholder()
                 Tab.More -> MoreScreen(onOpen = onOpen, onDebug = onDebug)
             }

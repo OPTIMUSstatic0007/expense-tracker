@@ -176,6 +176,8 @@ class RootScreenTest {
         waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
         onNodeWithTag("tab-insights").performClick()
         onNodeWithTag("title-insights").assertIsDisplayed()
+        // The tab is the real Insights screen, showing the seeded month.
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("insights-content") == 1 }
 
         onNodeWithTag("tab-add").performClick()
         onNodeWithTag("add-sheet").assertIsDisplayed()

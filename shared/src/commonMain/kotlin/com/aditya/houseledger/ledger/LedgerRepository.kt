@@ -7,6 +7,8 @@ import com.aditya.houseledger.money.monthRange
 import kotlinx.coroutines.flow.Flow
 
 data class MonthSummary(val spentPaise: Long, val addedPaise: Long)
+/** One month's spent and added; [yearMonth] is "YYYY-MM". */
+data class MonthTotal(val yearMonth: String, val spentPaise: Long, val addedPaise: Long)
 data class CategoryTotal(val categoryId: String, val totalPaise: Long)
 data class DayTotal(val date: String, val spentPaise: Long, val addedPaise: Long)
 data class WalletBalance(val walletId: String, val name: String, val kind: WalletKind, val balancePaise: Long)
@@ -24,6 +26,12 @@ class LedgerRepository(private val db: HouseLedgerDatabase) {
         val (from, to) = monthRange(yearMonth)
         return dao.summary(from, to)
     }
+
+    /** Spent and added over every alive entry dated [fromDate]..[toDate] inclusive. */
+    suspend fun rangeSummary(fromDate: String, toDate: String): MonthSummary = dao.summary(fromDate, toDate)
+
+    /** Spent and added per month over the date range, one SQL statement; months without entries are absent. */
+    suspend fun monthlyTotals(fromDate: String, toDate: String): List<MonthTotal> = dao.monthlyTotals(fromDate, toDate)
 
     suspend fun categorySpend(fromDate: String, toDate: String): List<CategoryTotal> =
         dao.categorySpend(fromDate, toDate)

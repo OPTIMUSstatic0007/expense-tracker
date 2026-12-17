@@ -11,6 +11,7 @@ import com.aditya.houseledger.ledger.CategoryTotal
 import com.aditya.houseledger.ledger.CategoryUse
 import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.MonthSummary
+import com.aditya.houseledger.ledger.MonthTotal
 import com.aditya.houseledger.ledger.WalletBalance
 import kotlinx.coroutines.flow.Flow
 
@@ -43,6 +44,19 @@ interface LedgerDao {
            FROM entries WHERE deletedAt IS NULL AND occurredDate >= :fromDate AND occurredDate <= :toDate""",
     )
     suspend fun summary(fromDate: String, toDate: String): MonthSummary
+
+    /**
+     * Spent (expenses) and added (income) per calendar month between two dates, inclusive. Months with no alive
+     * expense or income are absent; transfers, adjustments and deleted rows count in neither column.
+     */
+    @Query(
+        """SELECT substr(occurredDate, 1, 7) AS yearMonth,
+                  COALESCE(SUM(CASE WHEN kind = 'EXPENSE' THEN amountPaise ELSE 0 END), 0) AS spentPaise,
+                  COALESCE(SUM(CASE WHEN kind = 'INCOME' THEN amountPaise ELSE 0 END), 0) AS addedPaise
+           FROM entries WHERE deletedAt IS NULL AND occurredDate >= :fromDate AND occurredDate <= :toDate
+           GROUP BY substr(occurredDate, 1, 7) ORDER BY yearMonth""",
+    )
+    suspend fun monthlyTotals(fromDate: String, toDate: String): List<MonthTotal>
 
     @Query(
         """SELECT categoryId AS categoryId, COALESCE(SUM(amountPaise), 0) AS totalPaise
