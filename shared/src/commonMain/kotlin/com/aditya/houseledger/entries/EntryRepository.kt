@@ -13,7 +13,10 @@ import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.EntryHistoryEntity
 import com.aditya.houseledger.data.entities.EntryTagEntity
 import com.aditya.houseledger.money.toOccurredDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -164,8 +167,13 @@ class EntryRepository(
         history.getByEntry(entryId).lastOrNull { it.reason == reason }
             ?.let { Json.decodeFromString(EntryEntity.serializer(), it.snapshotJson) }
 
-    fun observeRecentlyDeleted(): Flow<List<EntryEntity>> =
-        entries.observeDeletedSince(clock.nowMs() - RECENTLY_DELETED_DAYS * DAY_MS)
+    /**
+     * Entries deleted within [RECENTLY_DELETED_DAYS] days of the latest value of [now], newest deletion first.
+     * The cutoff follows [now], so a screen that stays open ages rows out as the flow ticks.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeRecentlyDeleted(now: Flow<Long>): Flow<List<EntryEntity>> =
+        now.distinctUntilChanged().flatMapLatest { at -> entries.observeDeletedSince(at - RECENTLY_DELETED_DAYS * DAY_MS) }
 
     suspend fun historyOf(entryId: String): List<EntryHistoryEntity> = history.getByEntry(entryId)
 

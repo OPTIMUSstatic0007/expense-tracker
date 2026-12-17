@@ -69,6 +69,7 @@ import com.aditya.houseledger.ui.components.MoneyTone
 import com.aditya.houseledger.ui.components.SyncDot
 import com.aditya.houseledger.ui.components.UndoSnackbarHost
 import com.aditya.houseledger.ui.components.WalletChip
+import com.aditya.houseledger.ui.components.entrySharedBounds
 import com.aditya.houseledger.ui.components.showUndo
 import com.aditya.houseledger.ui.theme.LocalHlColors
 import com.aditya.houseledger.ui.theme.LocalMotion
@@ -354,7 +355,7 @@ private fun EntryRow(
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            Modifier.fillMaxWidth().entrySharedBounds(entry.id).background(MaterialTheme.colorScheme.background)
                 .testTag("entry-${entry.id}")
                 .semantics(mergeDescendants = true) {
                     customActions = listOf(

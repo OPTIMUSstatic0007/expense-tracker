@@ -10,6 +10,7 @@ import com.aditya.houseledger.data.entities.EntryHistoryEntity
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.testDb
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
@@ -136,9 +137,9 @@ class EntryRepositoryTest {
         val id = f.repo.add(expense())
         f.repo.softDelete(id)
         f.clock.now = t0 + 29 * day
-        assertEquals(listOf(id), f.repo.observeRecentlyDeleted().first().map { it.id })
+        assertEquals(listOf(id), f.repo.observeRecentlyDeleted(flowOf(f.clock.now)).first().map { it.id })
         f.clock.now = t0 + 31 * day
-        assertTrue(f.repo.observeRecentlyDeleted().first().isEmpty())
+        assertTrue(f.repo.observeRecentlyDeleted(flowOf(f.clock.now)).first().isEmpty())
         assertNotNull(f.db.entryDao().getById(id))
         Unit
     }

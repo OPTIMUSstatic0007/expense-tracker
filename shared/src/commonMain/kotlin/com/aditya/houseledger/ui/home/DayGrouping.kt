@@ -11,11 +11,11 @@ import kotlinx.datetime.minus
 /** One day of the Home list. [total] always comes from SQL over the whole day, never from [entries]. */
 data class DaySection(val date: String, val label: String, val entries: List<EntryEntity>, val total: DayTotal)
 
-private val DAY_NAMES = mapOf(
+internal val DAY_NAMES = mapOf(
     DayOfWeek.MONDAY to "Mon", DayOfWeek.TUESDAY to "Tue", DayOfWeek.WEDNESDAY to "Wed", DayOfWeek.THURSDAY to "Thu",
     DayOfWeek.FRIDAY to "Fri", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun",
 )
-private val MONTH_NAMES = Month.entries.associateWith { it.name.take(1) + it.name.drop(1).take(2).lowercase() }
+internal val MONTH_NAMES = Month.entries.associateWith { it.name.take(1) + it.name.drop(1).take(2).lowercase() }
 
 /** Groups [entries] (already in display order) by occurredDate. [today] is the device-local date, passed in. */
 fun groupByDay(entries: List<EntryEntity>, totals: Map<String, DayTotal>, today: String): List<DaySection> {

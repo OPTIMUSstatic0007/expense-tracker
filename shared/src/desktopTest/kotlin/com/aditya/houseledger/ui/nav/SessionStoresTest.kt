@@ -82,6 +82,18 @@ class SessionStoresTest {
         assertTrue(second.cleared)
     }
 
+    @Test fun pushedOwnerIsFreshAfterReleaseAndClearedWithTheSession() {
+        val stores = SessionStores()
+        val first = probe(stores.pushedOwner())
+        assertSame(first, probe(stores.pushedOwner())) // the same screen again keeps its view model
+        stores.releasePushed() // back at a tab
+        assertTrue(first.cleared)
+        val second = probe(stores.pushedOwner())
+        assertNotSame(first, second)
+        stores.clear() // sign-out
+        assertTrue(second.cleared)
+    }
+
     @Test fun storeSurvivesRecreationAndClearsOnOtherUidOrHostEnd() {
         val host = newHost()
         val first = ViewModelProvider.create(host, object : ViewModelProvider.Factory {

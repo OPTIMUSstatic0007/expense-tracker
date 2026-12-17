@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStoreOwner
  * survives rotation. The store is cleared when another account takes over, on [clear] (sign-out), and when the
  * host finishes for good.
  *
+ * Pushed screens (entry detail, Recently deleted) get one too ([pushedOwner]), emptied when the stack is back at a tab.
  * The add/edit sheet gets a store of its own ([sheetOwner]) that is emptied when the sheet closes, so every opening
  * starts from a fresh form while a rotation with the sheet open keeps what was typed.
  */
@@ -18,6 +19,8 @@ class SessionStores : ViewModel() {
     private var owner: ViewModelStoreOwner? = null
     private var sheetStore: ViewModelStore? = null
     private var sheet: ViewModelStoreOwner? = null
+    private var pushedStore: ViewModelStore? = null
+    private var pushed: ViewModelStoreOwner? = null
 
     /** The owner for [uid]'s screens. The same instance comes back until the uid changes or [clear] runs. */
     fun ownerFor(uid: String): ViewModelStoreOwner {
@@ -48,9 +51,27 @@ class SessionStores : ViewModel() {
         sheet = null
     }
 
+    /** The owner of the pushed screen's view model (entry detail, Recently deleted). Same instance until [releasePushed] or [clear]. */
+    fun pushedOwner(): ViewModelStoreOwner {
+        pushed?.let { return it }
+        val s = ViewModelStore()
+        val o = object : ViewModelStoreOwner { override val viewModelStore = s }
+        pushedStore = s
+        pushed = o
+        return o
+    }
+
+    /** Stops the pushed screen's view model, so a screen that was left stops observing the database. */
+    fun releasePushed() {
+        pushedStore?.clear()
+        pushedStore = null
+        pushed = null
+    }
+
     /** Stops every screen view model of the current account. */
     fun clear() {
         releaseSheet()
+        releasePushed()
         store?.clear()
         store = null
         owner = null

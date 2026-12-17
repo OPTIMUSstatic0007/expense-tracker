@@ -58,6 +58,11 @@ private object FakePlatform : PlatformUi {
     override fun dynamicLightAccent(): Color? = null
 }
 
+private object AnimatedPlatform : PlatformUi {
+    override val reducedMotion = false
+    override fun dynamicLightAccent(): Color? = null
+}
+
 @OptIn(ExperimentalTestApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class RootScreenTest {
     private val backDispatcher = TestBackDispatcher()
@@ -94,13 +99,13 @@ class RootScreenTest {
         session.value!!
     }
 
-    private fun androidx.compose.ui.test.ComposeUiTest.show() = setContent {
+    private fun androidx.compose.ui.test.ComposeUiTest.show(platform: PlatformUi = FakePlatform) = setContent {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.backhandler.LocalBackGestureDispatcher provides backDispatcher,
             androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycleOwner,
             androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides hostOwner,
         ) {
-            HouseLedgerTheme(ThemeMode.LIGHT, FakePlatform, systemDark = false) {
+            HouseLedgerTheme(ThemeMode.LIGHT, platform, systemDark = false) {
                 RootScreen(
                     inputs = RootInputs(user, phase, lastError, session),
                     actions = RootActions(
@@ -192,9 +197,58 @@ class RootScreenTest {
         onNodeWithTag("tab-budgets").performClick()
         onNodeWithText("No budgets yet").assertIsDisplayed()
         onNodeWithTag("tab-more").performClick()
-        listOf("Data health", "Backup", "Switching from the old app", "Settings", "Debug").forEach {
+        listOf("Data health", "Recently deleted", "Backup", "Switching from the old app", "Settings", "Debug").forEach {
             onNodeWithText(it).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun homeRowOpensDetailAndBackReturns() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show()
+        openDetailAndBack(s)
+    }
+
+    /** With motion on, the row-to-detail shared transition runs; the screens must still arrive and leave cleanly. */
+    @Test
+    fun homeRowOpensDetailAndBackReturnsWithMotionOn() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show(AnimatedPlatform)
+        openDetailAndBack(s)
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.openDetailAndBack(s: AccountSession) {
+        val id = runBlocking { s.db.entryDao().getAll().first { it.payee == "DMart" }.id }
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("entry-$id") == 1 }
+        onNodeWithTag("entry-$id").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("detail-amount") == 1 }
+        onNodeWithText("History").assertIsDisplayed()
+        onNodeWithTag("detail-edit").performClick() // the edit sheet opens over the detail
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("add-sheet") == 1 }
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("add-sheet") == 0 }
+        onNodeWithTag("detail-amount").assertIsDisplayed()
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 && onAllNodesWithTagCount("detail-amount") == 0 }
+    }
+
+    @Test
+    fun recentlyDeletedOpensFromMoreAndBackReturns() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking {
+            finishSetup(s)
+            s.entries.softDelete(s.db.entryDao().getAll().first { it.payee == "DMart" }.id)
+        }
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("tab-more").performClick()
+        onNodeWithText("Recently deleted").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("deleted-list") == 1 }
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("deleted-list") == 0 }
+        onNodeWithTag("title-more").assertIsDisplayed()
     }
 
     @Test

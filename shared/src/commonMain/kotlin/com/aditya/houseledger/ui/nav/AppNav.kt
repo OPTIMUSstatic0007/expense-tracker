@@ -32,7 +32,24 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.ui.add.AddEntrySheetHost
 import com.aditya.houseledger.ui.add.AddEntryViewModel
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
 import com.aditya.houseledger.ui.components.EmptyState
+import com.aditya.houseledger.ui.components.EntryTransition
+import com.aditya.houseledger.ui.components.LocalEntryTransition
+import com.aditya.houseledger.ui.detail.EntryDetailRoute
+import com.aditya.houseledger.ui.detail.EntryDetailViewModel
+import com.aditya.houseledger.ui.detail.RecentlyDeletedRoute
+import com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel
+import com.aditya.houseledger.ui.theme.LocalMotion
 import com.aditya.houseledger.ui.home.HomeTab
 import com.aditya.houseledger.ui.components.ScreenTitle
 import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
@@ -44,7 +61,7 @@ import com.aditya.houseledger.ui.settings.MoreScreen
  *
  * [debugContent] hosts the Plan 2 debug screen (reachable from More) until Data health replaces it.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
     // Screen view models belong to the session, not to this composition, so a rotation keeps them.
@@ -60,10 +77,20 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     val openSheet: (String?) -> Unit = { id -> sheetEditId = id; sheetOpen = true }
 
     val overlayOpen = pushed.isNotEmpty() || debugOpen
+    val pop: () -> Unit = { pushed.removeAt(pushed.lastIndex) }
     // The open sheet handles Back itself (it may need to ask before closing).
     BackHandler(enabled = !sheetOpen && debugOpen) { debugOpen = false }
-    BackHandler(enabled = !sheetOpen && !debugOpen && pushed.isNotEmpty()) { pushed.removeAt(pushed.lastIndex) }
+    BackHandler(enabled = !sheetOpen && !debugOpen && pushed.isNotEmpty(), onBack = pop)
     BackHandler(enabled = !sheetOpen && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
+    // A pushed screen's view model stops observing the database once the stack is back at a tab.
+    LaunchedEffect(pushed.isEmpty()) { if (pushed.isEmpty()) stores.releasePushed() }
+
+    val motion = LocalMotion.current
+    val screen: Screen = when {
+        debugOpen -> Screen.Debug
+        pushed.isNotEmpty() -> Screen.Pushed(pushed.last())
+        else -> Screen.TabScreen(tab)
+    }
 
     CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
     Box(modifier.fillMaxSize()) {
@@ -73,23 +100,44 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
             if (!overlayOpen) BottomBar(selected = tab, onSelect = { tabIndex = it.ordinal }, onAdd = { openSheet(null) })
         },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            when {
-                debugOpen -> SubScreen("Debug", onBack = { debugOpen = false }) { debugContent?.invoke() }
-                pushed.isNotEmpty() -> {
-                    val route = pushed.last()
-                    SubScreen(titleOf(route), onBack = { pushed.removeAt(pushed.lastIndex) }) {
-                        EmptyState("Not built yet", "This screen arrives in a later step.")
-                    }
+        val content: @Composable (Screen) -> Unit = { target ->
+            when (target) {
+                Screen.Debug -> SubScreen("Debug", onBack = { debugOpen = false }) { debugContent?.invoke() }
+                is Screen.Pushed -> SubScreen(titleOf(target.route), onBack = pop) {
+                    PushedContent(target.route, session, stores, onEdit = openSheet)
                 }
-                else -> TabContent(
-                    tab,
+                is Screen.TabScreen -> TabContent(
+                    target.tab,
                     session = session,
                     onOpen = { pushed.add(it) },
                     onEdit = { openSheet(it) },
                     onAdd = { openSheet(null) },
                     onDebug = if (debugContent != null) ({ debugOpen = true }) else null,
                 )
+            }
+        }
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            if (motion.reduced) {
+                content(screen)
+            } else {
+                // A list row grows into its detail (and back); every other change of screen is instant.
+                SharedTransitionLayout {
+                    AnimatedContent(
+                        targetState = screen,
+                        transitionSpec = {
+                            if (initialState.isEntryDetail() || targetState.isEntryDetail()) {
+                                fadeIn(tween(240)) togetherWith fadeOut(tween(160))
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            }
+                        },
+                        label = "screen",
+                    ) { target ->
+                        CompositionLocalProvider(LocalEntryTransition provides EntryTransition(this@SharedTransitionLayout, this)) {
+                            content(target)
+                        }
+                    }
+                }
             }
         }
     }
@@ -106,6 +154,30 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
         )
     }
     }
+    }
+}
+
+/** What is on screen: the debug screen, a pushed route, or a tab. Keyed by value so a leaving screen keeps its own content. */
+private sealed interface Screen {
+    data object Debug : Screen
+    data class Pushed(val route: Route) : Screen
+    data class TabScreen(val tab: Tab) : Screen
+}
+
+private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.EntryDetail
+
+@Composable
+private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit) {
+    when (route) {
+        is Route.EntryDetail -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "entry-${route.id}") { EntryDetailViewModel(session, route.id) }
+            EntryDetailRoute(vm, onEdit = onEdit)
+        }
+        Route.RecentlyDeleted -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "recently-deleted") { RecentlyDeletedViewModel(session) }
+            RecentlyDeletedRoute(vm)
+        }
+        else -> EmptyState("Not built yet", "This screen arrives in a later step.")
     }
 }
 

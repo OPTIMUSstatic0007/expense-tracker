@@ -24,6 +24,7 @@ import com.aditya.houseledger.ui.nav.Route
 fun MoreScreen(onOpen: (Route) -> Unit, onDebug: (() -> Unit)?, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         Item("Data health") { onOpen(Route.DataHealth) }
+        Item("Recently deleted") { onOpen(Route.RecentlyDeleted) }
         Item("Backup") { onOpen(Route.BackupExport) }
         Item("Switching from the old app") { onOpen(Route.Switching) }
         Item("Settings") { onOpen(Route.Settings) }

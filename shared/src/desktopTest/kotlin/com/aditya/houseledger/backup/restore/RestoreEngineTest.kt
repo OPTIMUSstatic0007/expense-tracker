@@ -17,6 +17,7 @@ import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.ledger.LedgerRepository
 import com.aditya.houseledger.testing.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -135,7 +136,7 @@ class RestoreEngineTest {
         assertEquals(0, result.added)
         assertEquals(1, result.revived)
         assertEquals(1, result.replaced)
-        assertTrue(repo().observeRecentlyDeleted().first().any { it.id == s.c })
+        assertTrue(repo().observeRecentlyDeleted(flowOf(clock.now)).first().any { it.id == s.c })
         assertTrue(repo().historyOf(s.c).any { it.reason == HistoryReason.RESTORE })
     }
 
