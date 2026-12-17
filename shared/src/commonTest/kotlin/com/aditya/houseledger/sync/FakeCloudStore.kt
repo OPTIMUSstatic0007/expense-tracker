@@ -124,7 +124,12 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     /** Test inspection that ignores [offline] and pending failures. */
     fun profile(uid: String): UserProfile? = profiles[uid]
 
-    override suspend fun countLive(hid: String, collection: CloudCollection): Long =
+    override suspend fun countLive(hid: String, collection: CloudCollection): Long {
+        if (offline) throw RuntimeException("offline")
+        return countLiveOnline(hid, collection)
+    }
+
+    private fun countLiveOnline(hid: String, collection: CloudCollection): Long =
         docs.filterKeys { it.first == hid && it.second == collection }.values
             .count { it.fields["deletedAt"].let { d -> d == null || d is kotlinx.serialization.json.JsonNull } }
             .toLong()

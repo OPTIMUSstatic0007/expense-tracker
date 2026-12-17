@@ -279,12 +279,34 @@ class SyncEngine(
         const val MAX_ROUNDS = 3
     }
 
-    /** Pushes one row now, ignoring its backoff. */
+    /**
+     * Tries one failed row again now, ignoring its backoff. A dirty row is pushed. A row that is not dirty came from a
+     * pull (a cloud document that could not be read): it is fetched and applied again. If the document is gone from the
+     * cloud there is nothing left to apply, and the failure is cleared. A row that fails again stays in sync_failures
+     * with one more attempt. Cloud errors from the fetch propagate to the caller (the failure row stays as it was).
+     */
     suspend fun retry(collection: CloudCollection, rowId: String) {
         lock.withLock {
             val syncable = syncables.first { it.collection == collection }
-            val row = syncable.dirtyRows().firstOrNull { it.id == rowId } ?: return@withLock
-            pushRow(householdId(), syncable, row, failures.getById(collection.path, rowId))
+            val hid = householdId()
+            val row = syncable.dirtyRows().firstOrNull { it.id == rowId }
+            val failure = failures.getById(collection.path, rowId)
+            if (row != null) {
+                pushRow(hid, syncable, row, failure)
+                return@withLock
+            }
+            if (failure == null) return@withLock
+            val doc = cloud.pullSince(hid, collection, 0L).firstOrNull { it.id == rowId }
+            if (doc == null) {
+                failures.delete(collection.path, rowId)
+                return@withLock
+            }
+            try {
+                syncable.pull(hid, doc)
+                failures.delete(collection.path, rowId)
+            } catch (e: IllegalArgumentException) {
+                recordFailure(collection.path, rowId, failure, e)
+            }
         }
     }
 

@@ -13,5 +13,8 @@ interface EntryHistoryDao {
     @Query("SELECT * FROM entry_history WHERE historyId = :historyId") suspend fun getById(historyId: Long): EntryHistoryEntity?
     @Query("SELECT * FROM entry_history") fun observeAll(): Flow<List<EntryHistoryEntity>>
     @Query("SELECT * FROM entry_history WHERE entryId = :entryId ORDER BY historyId") suspend fun getByEntry(entryId: String): List<EntryHistoryEntity>
+    /** Versions that lost a conflict (another phone's edit won, or a re-import met a newer local edit), newest first. */
+    @Query("SELECT * FROM entry_history WHERE reason IN ('REMOTE_OVERWRITE', 'IMPORT_CLASH') ORDER BY historyId DESC LIMIT :limit")
+    fun observeLostConflicts(limit: Int): Flow<List<EntryHistoryEntity>>
     @Query("DELETE FROM entry_history WHERE recordedAt < :cutoff") suspend fun deleteRecordedBefore(cutoff: Long)
 }

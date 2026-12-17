@@ -1,0 +1,269 @@
+package com.aditya.houseledger.ui.health
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aditya.houseledger.csv.CsvCodec
+import com.aditya.houseledger.legacy.ImportReport
+import com.aditya.houseledger.money.formatInr
+import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.session.BackupLog
+import com.aditya.houseledger.session.csvExporter
+import com.aditya.houseledger.session.legacyImportFlow
+import com.aditya.houseledger.sync.CloudCollection
+import com.aditya.houseledger.ui.APP_NAME
+import com.aditya.houseledger.ui.detail.Names
+import com.aditya.houseledger.ui.detail.entryTitleOf
+import com.aditya.houseledger.ui.detail.formatWhen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+
+/** The entries in the cloud, or why that is not known. The screen never waits for this. */
+sealed interface CloudCount {
+    data object Loading : CloudCount
+    data class Known(val count: Long) : CloudCount
+    data object Unreachable : CloudCount
+}
+
+/** One row that could not sync. [what] names it in words; [tableName] and [rowId] are for the buttons. */
+data class FailureRow(
+    val tableName: String,
+    val rowId: String,
+    val what: String,
+    val error: String,
+    val attempts: Int,
+    val nextTryLabel: String,
+)
+
+data class PointRow(val id: String, val label: String, val whenLabel: String, val healthy: Boolean)
+
+data class DataHealthUi(
+    val loading: Boolean = true,
+    val verdict: HealthVerdict? = null,
+    val phoneCount: Long = 0,
+    val cloud: CloudCount = CloudCount.Loading,
+    val lastSyncLabel: String = "Not synced yet",
+    val lastBackupLabel: String = "Never",
+    val unsynced: Int = 0,
+    val failures: List<FailureRow> = emptyList(),
+    val points: List<PointRow> = emptyList(),
+    val lastImport: ImportReport? = null,
+    /** Versions that lost a conflict and can still be brought back. */
+    val lostChanges: Int = 0,
+    val csvFrom: String = "",
+    val csvTo: String = "",
+    val csvError: String? = null,
+    /** True while a button's work runs; further taps are ignored. */
+    val busy: Boolean = false,
+    val message: String? = null,
+    /** The screen could not load; plain words. */
+    val error: String? = null,
+)
+
+internal const val CLOUD_TIMEOUT_MS = 10_000L
+private const val LOST_CONFLICT_LIMIT = 500
+
+/**
+ * State holder of Data health. The database part (counts, failures, restore points, the verdict) follows the database;
+ * the cloud count is fetched on the side and shows "Couldn't reach the cloud" when it fails, so the rest of the screen
+ * never waits for the network. Every button's work runs once at a time: a second tap while busy is ignored.
+ */
+class DataHealthViewModel(
+    private val session: AccountSession,
+    private val files: () -> HealthFileActions = { UnboundHealthFileActions },
+    private val zone: TimeZone = TimeZone.currentSystemDefault(),
+    private val cloudTimeoutMs: Long = CLOUD_TIMEOUT_MS,
+    /** Test seam: runs at the start of every load. */
+    private val beforeLoad: suspend () -> Unit = {},
+) : ViewModel() {
+    private val _state = MutableStateFlow(DataHealthUi())
+    val state: StateFlow<DataHealthUi> = _state.asStateFlow()
+
+    private var cloudJob: Job? = null
+
+    init {
+        val db = session.db
+        viewModelScope.launch {
+            val dirty = listOf(
+                db.entryDao().observeDirtyCount(), db.walletDao().observeDirtyCount(), db.categoryDao().observeDirtyCount(),
+                db.tagDao().observeDirtyCount(), db.budgetDao().observeDirtyCount(), db.recurringRuleDao().observeDirtyCount(),
+            )
+            combine(
+                combine(dirty) { counts -> counts.sum() },
+                db.syncFailureDao().observeAll(),
+                db.syncStateDao().observeAll(),
+                session.ledger.observeChanges(),
+                db.entryHistoryDao().observeLostConflicts(LOST_CONFLICT_LIMIT),
+            ) { unsynced, failures, _, _, lost -> Triple(unsynced, failures, lost.size) }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    _state.update { it.copy(loading = false, error = LOAD_FAILED) }
+                }
+                .collect { (unsynced, failures, lost) ->
+                    try {
+                        beforeLoad()
+                        publish(unsynced, failures, lost)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _state.update { it.copy(loading = false, error = LOAD_FAILED) }
+                    }
+                }
+        }
+        refreshCloud()
+    }
+
+    private suspend fun publish(unsynced: Int, failures: List<com.aditya.houseledger.data.entities.SyncFailureEntity>, lost: Int) {
+        val db = session.db
+        val now = session.clock.nowMs()
+        val names = Names(db.categoryDao().getAll().associateBy { it.id }, db.walletDao().getAll().associateBy { it.id })
+        val points = session.points.list().sortedByDescending { it.createdAt }
+        val lastSync = db.syncStateDao().getByKey("sync.lastSuccessAt")?.value?.toLongOrNull()
+        val lastBackup = BackupLog(db).lastOffPhoneExport()
+        val rows = failures.sortedWith(compareBy({ it.tableName }, { it.rowId })).map { f ->
+            FailureRow(
+                tableName = f.tableName, rowId = f.rowId, what = describe(f.tableName, f.rowId, names),
+                error = f.error, attempts = f.attempts,
+                nextTryLabel = if (f.nextAttemptAt <= now) "Ready to try again" else "Next automatic try ${formatWhen(f.nextAttemptAt, zone)}",
+            )
+        }
+        val ui = DataHealthUi(
+            loading = false,
+            verdict = verdict(HealthInputs(unsynced, failures.size, lastSync, lastBackup, points.firstOrNull()?.healthy, now)),
+            phoneCount = session.ledger.liveEntryCount().toLong(),
+            lastSyncLabel = lastSync?.let { formatWhen(it, zone) } ?: "Not synced yet",
+            lastBackupLabel = lastBackup?.let { formatWhen(it, zone) } ?: "Never",
+            unsynced = unsynced, failures = rows,
+            points = points.map { PointRow(it.id, it.label, formatWhen(it.createdAt, zone), it.healthy) },
+            lastImport = importFlow().lastReport(),
+            lostChanges = lost,
+        )
+        _state.update { old ->
+            ui.copy(
+                cloud = old.cloud, csvFrom = old.csvFrom, csvTo = old.csvTo, csvError = old.csvError,
+                busy = old.busy, message = old.message,
+            )
+        }
+    }
+
+    private suspend fun describe(table: String, rowId: String, names: Names): String = when (table) {
+        CloudCollection.ENTRIES.path -> session.db.entryDao().getById(rowId)?.let { e ->
+            "${entryTitleOf(e, names.categoryOrNull(e.categoryId))}, ${formatInr(e.amountPaise)}"
+        } ?: "An entry that is no longer on this phone"
+        CloudCollection.WALLETS.path -> session.db.walletDao().getById(rowId)?.name?.let { "Wallet $it" } ?: "A wallet"
+        CloudCollection.CATEGORIES.path -> session.db.categoryDao().getById(rowId)?.name?.let { "Category $it" } ?: "A category"
+        CloudCollection.TAGS.path -> "A tag"
+        CloudCollection.BUDGETS.path -> "A budget"
+        CloudCollection.RECURRING.path -> "A repeating entry"
+        else -> "An item"
+    }
+
+    private fun importFlow() = session.legacyImportFlow(zone)
+
+    /** Fetches the cloud's live entry count without blocking anything; offline shows [CloudCount.Unreachable]. */
+    fun refreshCloud() {
+        cloudJob?.cancel()
+        _state.update { it.copy(cloud = CloudCount.Loading) }
+        cloudJob = viewModelScope.launch {
+            val count = try {
+                val hid = session.db.householdDao().firstId()
+                if (hid == null) null else withTimeoutOrNull(cloudTimeoutMs) { session.cloud.countLive(hid, CloudCollection.ENTRIES) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _state.update { it.copy(cloud = if (count == null) CloudCount.Unreachable else CloudCount.Known(count)) }
+        }
+    }
+
+    // ---- buttons ------------------------------------------------------------------------------------------------
+
+    /** Claims the single work slot; false (and nothing happens) while another button's work runs. */
+    private fun claim(): Boolean {
+        var claimed = false
+        _state.update { claimed = !it.busy; if (it.busy) it else it.copy(busy = true, message = null) }
+        return claimed
+    }
+
+    private fun work(failure: String, block: suspend () -> String?) {
+        if (!claim()) return
+        viewModelScope.launch {
+            val message = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure
+            }
+            _state.update { it.copy(busy = false, message = message) }
+        }
+    }
+
+    fun syncNow() = work("Couldn't sync. Check your connection and try again.") {
+        val r = session.engine.syncOnce()
+        refreshCloud()
+        "Synced. Uploaded ${r.push.pushed}, received ${r.pull.applied}."
+    }
+
+    fun retry(row: FailureRow) = work("Couldn't try that again. Check your connection and try again.") {
+        val collection = CloudCollection.entries.firstOrNull { it.path == row.tableName } ?: return@work "That item can't be retried."
+        session.engine.retry(collection, row.rowId)
+        val stillFailing = session.db.syncFailureDao().getById(row.tableName, row.rowId) != null
+        if (stillFailing) "Still couldn't upload it. The error is shown on its row." else "Done. That change is up to date."
+    }
+
+    /** Removes the failure note. A change that is still waiting stays queued and is tried again by the next sync. */
+    fun dismiss(row: FailureRow) = work("Couldn't dismiss that. Try again.") {
+        session.db.syncFailureDao().delete(row.tableName, row.rowId)
+        "Dismissed. A change that is still waiting will be tried again with the next sync."
+    }
+
+    fun reimport() = work("Couldn't re-import. Check your connection and try again.") {
+        val report = importFlow().reimport(session.user)
+        refreshCloud()
+        "Re-imported: ${report.created} new, ${report.updated} updated, ${report.clashes.size} kept your newer edit."
+    }
+
+    fun setCsvFrom(text: String) = _state.update { it.copy(csvFrom = text, csvError = null) }
+    fun setCsvTo(text: String) = _state.update { it.copy(csvTo = text, csvError = null) }
+
+    /** Exports entries between the typed dates (blank means no limit) through the file seam. */
+    fun exportCsv() {
+        val s = _state.value
+        val from = s.csvFrom.trim().ifEmpty { null }
+        val to = s.csvTo.trim().ifEmpty { null }
+        val bad = listOfNotNull(from, to).firstOrNull { !isIsoDate(it) }
+        if (bad != null) {
+            _state.update { it.copy(csvError = "Use the form 2026-04-01 for dates, or leave a date empty.") }
+            return
+        }
+        if (from != null && to != null && from > to) {
+            _state.update { it.copy(csvError = "The start date is after the end date.") }
+            return
+        }
+        work("Couldn't export the CSV. Try again.") {
+            val text = session.csvExporter(zone).export(from, to)
+            val rows = CsvCodec.readRecords(text).size - 1
+            val name = "$APP_NAME-entries-${com.aditya.houseledger.money.toOccurredDate(session.clock.nowMs(), zone)}.csv"
+            if (files().saveCsv(name, text)) "Saved $rows ${if (rows == 1) "entry" else "entries"} to $name." else "Nothing was saved."
+        }
+    }
+
+    fun clearMessage() = _state.update { it.copy(message = null) }
+
+    private companion object {
+        const val LOAD_FAILED = "Couldn't load Data health. Close it and open it again."
+    }
+}
+
+private fun isIsoDate(text: String): Boolean = Regex("""\d{4}-\d{2}-\d{2}""").matches(text) && runCatching { LocalDate.parse(text) }.isSuccess

@@ -254,6 +254,39 @@ class RootScreenTest {
     }
 
     @Test
+    fun dataHealthOpensFromMoreAndFromTheSyncDotAndBackReturns() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("tab-more").performClick()
+        onNodeWithText("Data health").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("health-list") == 1 }
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("health-list") == 0 }
+        onNodeWithTag("title-more").assertIsDisplayed()
+
+        onNodeWithTag("tab-home").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("sync-dot") == 1 }
+        onNodeWithTag("sync-dot").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("health-list") == 1 }
+    }
+
+    @Test
+    fun switchingOpensFromMore() = runComposeUiTest {
+        val s = signedInWithOpenSession()
+        runBlocking { finishSetup(s) }
+        show()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("title-home") == 1 }
+        onNodeWithTag("tab-more").performClick()
+        onNodeWithText("Switching from the old app").performClick()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("switching-list") == 1 }
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("step-1") == 1 }
+        onRootBack()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithTagCount("switching-list") == 0 }
+    }
+
+    @Test
     fun recoveryScreenListsPointsAndNeverOffersEmptyStart() = runComposeUiTest {
         user.value = ana
         phase.value = StartPhase.OpenFailed("uA", "database disk image is malformed")

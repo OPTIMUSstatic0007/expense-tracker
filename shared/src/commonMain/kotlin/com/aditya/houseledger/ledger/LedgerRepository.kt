@@ -36,6 +36,15 @@ class LedgerRepository(private val db: HouseLedgerDatabase) {
     suspend fun categorySpend(fromDate: String, toDate: String): List<CategoryTotal> =
         dao.categorySpend(fromDate, toDate)
 
+    /** Every live entry of every kind, by SQL. */
+    suspend fun liveEntryCount(): Int = dao.liveEntryCount()
+
+    /** Live income and expense entries (what the old app had), by SQL. */
+    suspend fun incomeExpenseCount(): Int = dao.incomeExpenseCount()
+
+    /** Spent and added over every live entry of all time; transfers and adjustments are in neither. */
+    suspend fun allTimeSummary(): MonthSummary = dao.summary("0000-01-01", "9999-12-31")
+
     suspend fun walletBalances(): List<WalletBalance> = dao.walletBalances()
 
     suspend fun entriesPage(beforeAt: Long, beforeId: String, limit: Int): List<EntryEntity> =

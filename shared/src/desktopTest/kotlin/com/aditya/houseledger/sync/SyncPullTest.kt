@@ -272,4 +272,36 @@ class SyncPullTest {
         assertTrue(r.db.entryDao().getById(id)!!.sync.dirty)
         assertEquals(before, r.db.syncFailureDao().getById("entries", id))
     }
+
+    @Test
+    fun retryOfAPullFailureFetchesAndAppliesTheFixedDoc() = runBlocking {
+        val r = rig()
+        val t = r.template()
+        fake.setRemote(r.hid, CloudCollection.ENTRIES, RemoteDoc("bad", buildJsonObject { put("kind", "EXPENSE") }, null))
+        r.engine.pull()
+        assertEquals(1, r.db.syncFailureDao().getById("entries", "bad")!!.attempts)
+
+        // Still broken: retry (ignoring the backoff) records one more attempt and keeps the failure.
+        r.engine.retry(CloudCollection.ENTRIES, "bad")
+        assertEquals(2, r.db.syncFailureDao().getById("entries", "bad")!!.attempts)
+        assertNull(r.db.entryDao().getById("bad"))
+
+        // The document is repaired in the cloud: retry applies it and clears the failure.
+        fake.setRemote(r.hid, CloudCollection.ENTRIES, remoteEntry(t, "bad", clock.now + 10))
+        r.engine.retry(CloudCollection.ENTRIES, "bad")
+        assertNull(r.db.syncFailureDao().getById("entries", "bad"))
+        assertNotNull(r.db.entryDao().getById("bad"))
+        Unit
+    }
+
+    @Test
+    fun retryOfAPullFailureWhoseDocIsGoneClearsIt() = runBlocking {
+        val r = rig()
+        r.db.syncFailureDao().upsert(
+            com.aditya.houseledger.data.entities.SyncFailureEntity("entries", "ghost", "x", 3, clock.now, clock.now),
+        )
+        r.engine.retry(CloudCollection.ENTRIES, "ghost")
+        assertNull(r.db.syncFailureDao().getById("entries", "ghost"))
+        Unit
+    }
 }

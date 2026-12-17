@@ -106,6 +106,14 @@ interface LedgerDao {
     )
     suspend fun dayTotals(dates: List<String>): List<DayTotal>
 
+    /** Every live entry, whatever its kind (this is what the cloud counts too). */
+    @Query("SELECT COUNT(*) FROM entries WHERE deletedAt IS NULL")
+    suspend fun liveEntryCount(): Int
+
+    /** Live income and expense entries: the ones the old app also had. */
+    @Query("SELECT COUNT(*) FROM entries WHERE deletedAt IS NULL AND kind IN ('EXPENSE', 'INCOME')")
+    suspend fun incomeExpenseCount(): Int
+
     /** Emits on every write to entries or wallets (Room invalidation); the value itself is meaningless. */
     @Query("SELECT (SELECT COUNT(*) FROM entries) + (SELECT COUNT(*) FROM wallets)")
     fun observeChanges(): Flow<Int>

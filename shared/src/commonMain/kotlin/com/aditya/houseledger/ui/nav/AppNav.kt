@@ -50,6 +50,16 @@ import com.aditya.houseledger.ui.detail.RecentlyDeletedRoute
 import com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel
 import com.aditya.houseledger.ui.theme.LocalMotion
 import com.aditya.houseledger.ui.home.HomeTab
+import com.aditya.houseledger.ui.health.ConflictHistoryRoute
+import com.aditya.houseledger.ui.health.ConflictHistoryViewModel
+import com.aditya.houseledger.ui.health.DataHealthRoute
+import com.aditya.houseledger.ui.health.DataHealthViewModel
+import com.aditya.houseledger.ui.health.ImportReportRoute
+import com.aditya.houseledger.ui.health.ImportReportViewModel
+import com.aditya.houseledger.ui.health.LocalHealthFileActions
+import com.aditya.houseledger.ui.switching.CompareViewModel
+import com.aditya.houseledger.ui.switching.SwitchingRoute
+import androidx.compose.runtime.rememberUpdatedState
 import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
@@ -185,6 +195,28 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
         Route.Search -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "search") { SearchViewModel(session) }
             SearchRoute(vm, onOpenEntry = { onOpen(Route.EntryDetail(it)) })
+        }
+        Route.DataHealth -> {
+            val files by rememberUpdatedState(LocalHealthFileActions.current)
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "data-health") { DataHealthViewModel(session, files = { files }) }
+            DataHealthRoute(
+                vm, files,
+                onOpenImportReport = { onOpen(Route.ImportReport) },
+                onOpenConflicts = { onOpen(Route.ConflictHistory) },
+            )
+        }
+        Route.ImportReport -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "import-report") { ImportReportViewModel(session) }
+            ImportReportRoute(vm, onOpenConflicts = { onOpen(Route.ConflictHistory) })
+        }
+        Route.ConflictHistory -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "conflict-history") { ConflictHistoryViewModel(session) }
+            ConflictHistoryRoute(vm)
+        }
+        Route.Switching -> {
+            val files by rememberUpdatedState(LocalHealthFileActions.current)
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "switching") { CompareViewModel(session, files = { files }) }
+            SwitchingRoute(vm, files)
         }
         else -> EmptyState("Not built yet", "This screen arrives in a later step.")
     }

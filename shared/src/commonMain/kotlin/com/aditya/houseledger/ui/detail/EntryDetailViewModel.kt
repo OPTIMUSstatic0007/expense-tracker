@@ -194,7 +194,7 @@ class EntryDetailViewModel(
 }
 
 /** The fields "Use this version" brings back. Sync bookkeeping, tags and the id stay as they are now. */
-private fun EntryEntity.withFieldsOf(old: EntryEntity) = copy(
+internal fun EntryEntity.withFieldsOf(old: EntryEntity) = copy(
     kind = old.kind, amountPaise = old.amountPaise, walletId = old.walletId, toWalletId = old.toWalletId,
     categoryId = old.categoryId, payee = old.payee, note = old.note, occurredAt = old.occurredAt,
 )

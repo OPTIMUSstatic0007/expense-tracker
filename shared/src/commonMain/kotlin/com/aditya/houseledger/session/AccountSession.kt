@@ -34,7 +34,7 @@ class AccountSession(
     val bootstrap: HouseholdBootstrap,
     val clock: Clock,
     val ids: IdGenerator,
-    cloud: CloudStore,
+    val cloud: CloudStore,
     private val closeWaitMs: Long = 10_000,
 ) : AutoCloseable {
     /** Syncs only a household that onboarding has registered in the cloud; until then every run fails fast. */
