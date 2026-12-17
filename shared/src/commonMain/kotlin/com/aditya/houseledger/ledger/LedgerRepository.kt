@@ -38,4 +38,18 @@ class LedgerRepository(private val db: HouseLedgerDatabase) {
     fun observeChanges(): Flow<Int> = dao.observeChanges()
 
     fun search(filter: EntryFilter): Flow<List<EntryEntity>> = dao.search(buildEntrySearchQuery(filter))
+
+    /** Years that have at least one alive entry, newest first. */
+    suspend fun years(): List<Int> = dao.years()
+
+    /** Spent and added over every entry matching [filter] (same WHERE as [search]), never over a loaded page. */
+    suspend fun searchTotals(filter: EntryFilter): MonthSummary = dao.searchSummary(buildEntryTotalsQuery(filter))
+
+    /** One keyset page of matches, strictly before ([beforeAt], [beforeId]); start with `Long.MAX_VALUE` and a high id. */
+    suspend fun searchPage(filter: EntryFilter, beforeAt: Long, beforeId: String, limit: Int): List<EntryEntity> =
+        dao.searchPage(buildEntryPageQuery(filter, beforeAt, beforeId, limit))
+
+    /** Per-day spent/added over the matches of [filter] on those [dates]. */
+    suspend fun searchDayTotals(filter: EntryFilter, dates: List<String>): List<DayTotal> =
+        if (dates.isEmpty()) emptyList() else dao.searchDayTotals(buildEntryDayTotalsQuery(filter, dates))
 }

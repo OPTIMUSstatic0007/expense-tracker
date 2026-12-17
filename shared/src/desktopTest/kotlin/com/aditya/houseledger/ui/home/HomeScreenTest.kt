@@ -102,8 +102,8 @@ class HomeScreenTest {
             HomeScreen(state = state, onLoadMore = {}, onOpenEntry = {}, onEditEntry = {}, onDelete = {}, onUndoDelete = {}, onOpenDataHealth = {}, onBackUpNow = {}, onAddEntry = {})
         }
         waitForTag("entry-list")
+        waitForTag("day-total-2026-12-10") // the first load has landed; the list shows before it does
         onNodeWithTag("balance").assertTextEquals("₹44,583")
-        waitForTag("day-total-2026-12-10")
         onNodeWithTag("day-total-2026-12-10").assertTextContains("₹907", substring = true)
         onNodeWithText("Today").assertIsDisplayed()
         onNodeWithText("Hi, Asha").assertIsDisplayed()

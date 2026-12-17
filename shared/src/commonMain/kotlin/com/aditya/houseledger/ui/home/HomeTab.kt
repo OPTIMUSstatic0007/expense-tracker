@@ -16,6 +16,7 @@ fun HomeTab(
     onOpenDataHealth: () -> Unit,
     onBackUpNow: () -> Unit,
     onAddEntry: () -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Keyed by account so a switch of signed-in user never reuses another account's state holder.
@@ -31,6 +32,7 @@ fun HomeTab(
         onOpenDataHealth = onOpenDataHealth,
         onBackUpNow = onBackUpNow,
         onAddEntry = onAddEntry,
+        onOpenSearch = onOpenSearch,
         modifier = modifier,
     )
 }

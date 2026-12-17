@@ -98,4 +98,17 @@ interface LedgerDao {
 
     @RawQuery(observedEntities = [EntryEntity::class, EntryTagEntity::class, CategoryEntity::class])
     fun search(query: RoomRawQuery): Flow<List<EntryEntity>>
+
+    /** Distinct years of alive entries, newest first. */
+    @Query(
+        """SELECT DISTINCT CAST(substr(occurredDate, 1, 4) AS INTEGER) FROM entries
+           WHERE deletedAt IS NULL ORDER BY 1 DESC""",
+    )
+    suspend fun years(): List<Int>
+
+    @RawQuery suspend fun searchPage(query: RoomRawQuery): List<EntryEntity>
+
+    @RawQuery suspend fun searchSummary(query: RoomRawQuery): MonthSummary
+
+    @RawQuery suspend fun searchDayTotals(query: RoomRawQuery): List<DayTotal>
 }

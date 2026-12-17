@@ -50,6 +50,8 @@ import com.aditya.houseledger.ui.detail.RecentlyDeletedRoute
 import com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel
 import com.aditya.houseledger.ui.theme.LocalMotion
 import com.aditya.houseledger.ui.home.HomeTab
+import com.aditya.houseledger.ui.search.SearchRoute
+import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
 import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
 import com.aditya.houseledger.ui.settings.MoreScreen
@@ -105,7 +107,7 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
             when (target) {
                 Screen.Debug -> SubScreen("Debug", onBack = { debugOpen = false }) { debugContent?.invoke() }
                 is Screen.Pushed -> SubScreen(titleOf(target.route), onBack = pop) {
-                    PushedContent(target.route, session, stores, onEdit = openSheet)
+                    PushedContent(target.route, session, stores, onEdit = openSheet, onOpen = { pushed.add(it) })
                 }
                 is Screen.TabScreen -> TabContent(
                     target.tab,
@@ -168,7 +170,7 @@ private sealed interface Screen {
 private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.EntryDetail
 
 @Composable
-private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit) {
+private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit, onOpen: (Route) -> Unit) {
     DisposableEffect(stores) { onDispose { stores.releasePushedIfIdle() } }
     when (route) {
         is Route.EntryDetail -> {
@@ -178,6 +180,10 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
         Route.RecentlyDeleted -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "recently-deleted") { RecentlyDeletedViewModel(session) }
             RecentlyDeletedRoute(vm)
+        }
+        Route.Search -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "search") { SearchViewModel(session) }
+            SearchRoute(vm, onOpenEntry = { onOpen(Route.EntryDetail(it)) })
         }
         else -> EmptyState("Not built yet", "This screen arrives in a later step.")
     }
@@ -201,6 +207,7 @@ private fun TabContent(
             onOpenDataHealth = { onOpen(Route.DataHealth) },
             onBackUpNow = { onOpen(Route.BackupExport) },
             onAddEntry = onAdd,
+            onOpenSearch = { onOpen(Route.Search) },
         )
         return
     }

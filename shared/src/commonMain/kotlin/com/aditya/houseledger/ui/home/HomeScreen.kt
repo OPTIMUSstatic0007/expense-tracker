@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -63,6 +66,7 @@ import com.aditya.houseledger.ledger.WalletBalance
 import com.aditya.houseledger.money.formatInr
 import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.ui.components.AnimatedBalance
+import com.aditya.houseledger.ui.components.Glyphs
 import com.aditya.houseledger.ui.components.MemberAvatar
 import com.aditya.houseledger.ui.components.MoneyText
 import com.aditya.houseledger.ui.components.MoneyTone
@@ -95,6 +99,7 @@ fun HomeScreen(
     onAddEntry: () -> Unit,
     modifier: Modifier = Modifier,
     monthLabel: String? = null,
+    onOpenSearch: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -134,7 +139,7 @@ fun HomeScreen(
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("entry-list"), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
-            item(key = "header") { HomeHeader(state, onOpenDataHealth) }
+            item(key = "header") { HomeHeader(state, onOpenDataHealth, onOpenSearch) }
             item(key = "balance") { BalanceCard(state) }
             if (state.wallets.isNotEmpty()) item(key = "wallets") { WalletRow(state.wallets) }
             state.topBudget?.let { budget -> item(key = "budget") { BudgetBar(budget) } }
@@ -171,7 +176,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(state: HomeUiState, onOpenDataHealth: () -> Unit) {
+private fun HomeHeader(state: HomeUiState, onOpenDataHealth: () -> Unit, onOpenSearch: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,6 +187,9 @@ private fun HomeHeader(state: HomeUiState, onOpenDataHealth: () -> Unit) {
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f).testTag("title-home").semantics { heading() },
         )
+        IconButton(onClick = onOpenSearch, Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("open-search")) {
+            Icon(Glyphs.Search, contentDescription = "Search entries", tint = MaterialTheme.colorScheme.onBackground)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
             state.members.forEach { MemberAvatar(it.displayName, it.colour) }
         }
@@ -281,7 +289,7 @@ private fun EmptyBlock(title: String, body: String, actionLabel: String? = null,
 }
 
 @Composable
-private fun DayHeader(section: DaySection) {
+internal fun DayHeader(section: DaySection) {
     val total = section.total
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp, vertical = 8.dp),
@@ -298,7 +306,7 @@ private fun DayHeader(section: DaySection) {
     }
 }
 
-private fun dayTotalText(total: DayTotal): String = buildString {
+internal fun dayTotalText(total: DayTotal): String = buildString {
     append(formatInr(total.spentPaise)).append(" spent")
     if (total.addedPaise != 0L) append(", ").append(formatInr(total.addedPaise)).append(" added")
 }
@@ -374,18 +382,26 @@ private fun EntryRow(
                 }
             }
             Spacer(Modifier.size(12.dp))
-            when (entry.kind) {
-                EntryKind.EXPENSE -> MoneyText(-entry.amountPaise, tone = MoneyTone.Expense)
-                EntryKind.INCOME -> MoneyText(entry.amountPaise, tone = MoneyTone.Income, showPlus = true)
-                EntryKind.TRANSFER -> MoneyText(entry.amountPaise)
-                EntryKind.ADJUSTMENT -> MoneyText(entry.amountPaise, showPlus = true)
-            }
+            EntryAmount(entry)
         }
     }
 }
 
-private fun entryTitle(entry: EntryEntity, state: HomeUiState): String {
-    val category = entry.categoryId?.let { state.categoryNames[it] }
+/** The signed, coloured amount of an entry row. */
+@Composable
+internal fun EntryAmount(entry: EntryEntity) {
+    when (entry.kind) {
+        EntryKind.EXPENSE -> MoneyText(-entry.amountPaise, tone = MoneyTone.Expense)
+        EntryKind.INCOME -> MoneyText(entry.amountPaise, tone = MoneyTone.Income, showPlus = true)
+        EntryKind.TRANSFER -> MoneyText(entry.amountPaise)
+        EntryKind.ADJUSTMENT -> MoneyText(entry.amountPaise, showPlus = true)
+    }
+}
+
+private fun entryTitle(entry: EntryEntity, state: HomeUiState): String = entryTitleOf(entry, state.categoryNames)
+
+internal fun entryTitleOf(entry: EntryEntity, categoryNames: Map<String, String>): String {
+    val category = entry.categoryId?.let { categoryNames[it] }
     return entry.payee.ifBlank { category ?: "" }.ifBlank { entry.note }.ifBlank {
         when (entry.kind) {
             EntryKind.EXPENSE -> "Expense"
@@ -396,10 +412,13 @@ private fun entryTitle(entry: EntryEntity, state: HomeUiState): String {
     }
 }
 
-private fun entrySubtitle(entry: EntryEntity, state: HomeUiState): String {
-    val category = entry.categoryId?.let { state.categoryNames[it] }
-    val wallet = state.wallets.firstOrNull { it.walletId == entry.walletId }?.name
-    val to = entry.toWalletId?.let { id -> state.wallets.firstOrNull { it.walletId == id }?.name }
+private fun entrySubtitle(entry: EntryEntity, state: HomeUiState): String =
+    entrySubtitleOf(entry, state.categoryNames, state.wallets.associate { it.walletId to it.name })
+
+internal fun entrySubtitleOf(entry: EntryEntity, categoryNames: Map<String, String>, walletNames: Map<String, String>): String {
+    val category = entry.categoryId?.let { categoryNames[it] }
+    val wallet = walletNames[entry.walletId]
+    val to = entry.toWalletId?.let { id -> walletNames[id] }
     val where = if (to != null && wallet != null) "$wallet to $to" else wallet
     return listOfNotNull(category.takeIf { entry.payee.isNotBlank() }, where, entry.note.takeIf { it.isNotBlank() && entry.payee.isNotBlank() })
         .joinToString(" · ")
