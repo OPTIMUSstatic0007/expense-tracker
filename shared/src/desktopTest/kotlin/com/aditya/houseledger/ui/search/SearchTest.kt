@@ -44,6 +44,7 @@ import com.aditya.houseledger.ui.theme.HouseLedgerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -195,6 +196,57 @@ class SearchTest {
         assertEquals("Nothing in March" to "No entries in March 2026 yet.", base.copy(filters = SearchFilters(month = 3)).emptyMessage)
         assertEquals("Nothing in March 2025" to "No entries in March 2025 yet.", base.copy(filters = SearchFilters(year = 2025, month = 3)).emptyMessage)
         assertEquals("No entries yet" to "Entries you add show up here.", base.emptyMessage)
+        // A month without a year is the current year, and the sentence says so.
+        assertEquals("Nothing found" to "No entries match January 2026, Food. Try removing a filter.",
+            base.copy(filters = SearchFilters(month = 1, categoryIds = setOf("c1"))).emptyMessage)
+        assertEquals("January 2026", base.copy(filters = SearchFilters(month = 1)).periodLabel)
+    }
+
+    // ---- errors and cancellation ----
+
+    @Test fun aFailedQueryShowsPlainErrorAndTheNextSuccessClearsIt() = runBlocking {
+        val s = session(); val ids = runBlocking { seedLedger(s.db, clock) }
+        var fail = true
+        val vm = vm(s) { if (fail) throw IllegalStateException("db boom: SQLITE_BUSY") }
+        val failed = vm.await { it.error != null }
+        assertEquals("Couldn't search your entries. Try again.", failed.error)
+        assertTrue(!failed.error!!.contains("boom"))
+        fail = false
+        vm.setText("dmart")
+        val ok = vm.await { it.error == null && it.sections.flatMap { x -> x.entries }.map { e -> e.id } == listOf(ids.dmartExpense) }
+        assertEquals(null, ok.error)
+    }
+
+    @Test fun theErrorIsShownOnScreenWithoutRawText() = runComposeUiTest {
+        setContent {
+            HouseLedgerTheme(ThemeMode.LIGHT, QuietPlatform, systemDark = false) {
+                SearchScreen(
+                    SearchUiState(loading = false, error = "Couldn't search your entries. Try again."),
+                    listState = androidx.compose.foundation.lazy.rememberLazyListState(),
+                    onTextChange = {}, onFilters = {}, onClearAll = {}, onLoadMore = {}, onOpenEntry = {},
+                )
+            }
+        }
+        onNodeWithText("Couldn't search").assertIsDisplayed()
+        onNodeWithText("Couldn't search your entries. Try again.").assertIsDisplayed()
+    }
+
+    @Test fun aCancelledSlowQueryShowsNoErrorAndTheNewerResultsWin() = runBlocking {
+        val s = session(); val ids = runBlocking { seedLedger(s.db, clock) }
+        s.add(noonIst("2026-12-02"), 3_00, note = "slow burn")
+        val vm = vm(s) { f -> if (f.text == "slow") delay(1_500) }
+        val errors = Collections.synchronizedList(mutableListOf<String>())
+        val watcher = kotlinx.coroutines.GlobalScope.launch { vm.state.collect { st -> st.error?.let { errors.add(it) } } }
+        vm.setText("slow")
+        delay(300)
+        vm.setText("dmart") // cancels the running slow query
+        val st = vm.await { x -> x.sections.flatMap { it.entries }.map { it.id } == listOf(ids.dmartExpense) }
+        delay(2_000)
+        watcher.cancel()
+        assertEquals(emptyList(), errors.toList())
+        assertEquals(null, vm.state.value.error)
+        assertEquals(listOf(ids.dmartExpense), vm.state.value.sections.flatMap { it.entries }.map { it.id })
+        assertEquals(null, st.error)
     }
 
     // ---- screens, through the real navigation ----
@@ -281,5 +333,26 @@ class SearchTest {
         onNodeWithTag("option-1").performClick() // January of the current year has nothing
         waitForTag("search-empty")
         onNodeWithText("Nothing in January").assertIsDisplayed()
+        onNodeWithText("No entries in January 2026 yet.").assertIsDisplayed()
+    }
+
+    @Test fun aMonthWithoutAYearShowsTheYearInChipTotalsAndEmptySentence() = runComposeUiTest {
+        val s = session(); val ids = runBlocking { seedLedger(s.db, clock) } // clock is 2026-12-10
+        show(s)
+        openSearch()
+        waitForTag("entry-${ids.dmartExpense}")
+        onNodeWithTag("chip-month").performClick()
+        onNodeWithTag("option-12").performClick()
+        waitUntil(timeoutMillis = 10_000L) { !has("entry-${ids.oldMedicalExpense}") }
+        onNodeWithTag("chip-month").assertTextContains("December 2026", substring = true)
+        onNodeWithTag("search-totals").assertTextContains("December 2026", substring = true)
+
+        onNodeWithTag("chip-month").performClick()
+        onNodeWithTag("option-1").performClick()
+        onNodeWithTag("chip-category").performClick()
+        onNodeWithTag("option-${ids.groceries}").performClick()
+        onNodeWithTag("option-done").performClick()
+        waitForTag("search-empty")
+        onNodeWithText("No entries match January 2026, Groceries. Try removing a filter.").assertIsDisplayed()
     }
 }

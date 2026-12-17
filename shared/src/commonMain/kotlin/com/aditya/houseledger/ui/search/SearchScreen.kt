@@ -156,7 +156,7 @@ private fun Results(state: SearchUiState, listState: LazyListState, onLoadMore: 
                 )
             }
         }
-        state.totals?.let { totals -> item(key = "totals") { TotalsLine(totals) } }
+        state.totals?.let { totals -> item(key = "totals") { TotalsLine(totals, state.periodLabel) } }
         state.sections.forEach { section ->
             stickyHeader(key = "day-${section.date}") { DayHeader(section) }
             items(section.entries, key = { it.id }) { entry -> ResultRow(entry, state, onOpen = { onOpenEntry(entry.id) }) }
@@ -166,10 +166,10 @@ private fun Results(state: SearchUiState, listState: LazyListState, onLoadMore: 
 
 /** What every match adds up to (SQL over all of them, not the loaded rows). */
 @Composable
-private fun TotalsLine(totals: MonthSummary) {
+private fun TotalsLine(totals: MonthSummary, period: String?) {
     val text = "${formatInr(totals.spentPaise)} spent, ${formatInr(totals.addedPaise)} added"
     Text(
-        "All matches: $text", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("search-totals"),
+        (if (period != null) "All matches in $period: $text" else "All matches: $text"), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("search-totals"),
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground,
     )
 }
@@ -215,6 +215,7 @@ private fun FilterChips(state: SearchUiState, onFilters: ((SearchFilters) -> Sea
         item {
             SingleChip(
                 "chip-month", "Month", f.month?.let { MONTH_LABELS[it - 1] },
+                shownLabel = f.month?.let { "${MONTH_LABELS[it - 1]} ${f.year ?: state.currentYear}" },
                 options = MONTH_LABELS.mapIndexed { i, name -> (i + 1).toString() to name },
                 anyLabel = "Any month",
             ) { picked -> onFilters { it.copy(month = picked?.toInt()) } }
@@ -253,6 +254,7 @@ private fun SingleChip(
     selectedLabel: String?,
     options: List<Pair<String, String>>,
     anyLabel: String,
+    shownLabel: String? = selectedLabel,
     onPick: (String?) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -260,9 +262,9 @@ private fun SingleChip(
         FilterChip(
             selected = selectedLabel != null,
             onClick = { open = true },
-            label = { Text(selectedLabel?.let { "$title: $it" } ?: title) },
+            label = { Text(shownLabel?.let { "$title: $it" } ?: title) },
             modifier = Modifier.heightIn(min = 48.dp).testTag(tag).semantics {
-                contentDescription = if (selectedLabel != null) "$title filter, $selectedLabel" else "$title filter, not set"
+                contentDescription = if (shownLabel != null) "$title filter, $shownLabel" else "$title filter, not set"
             },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

@@ -75,11 +75,12 @@ data class SearchUiState(
     private fun label(options: List<FilterOption>, ids: Collection<String>) =
         ids.map { id -> options.firstOrNull { it.id == id }?.label ?: "" }.filter { it.isNotBlank() }.sorted()
 
-    /** The date range chips as words, like "March 2026", "2026" or "March" (a month alone). Null when neither is set. */
+    /** The date range chips as words, like "March 2026" or "2026". A month alone carries the current year. Null when neither is set. */
     val periodLabel: String?
         get() = when {
             filters.month != null && filters.year != null -> "${MONTH_LABELS[filters.month - 1]} ${filters.year}"
-            filters.month != null -> MONTH_LABELS[filters.month - 1]
+            // No year chosen: the query uses the current year (from the view model's clock), so say so.
+            filters.month != null -> "${MONTH_LABELS[filters.month - 1]} $currentYear"
             filters.year != null -> filters.year.toString()
             else -> null
         }
@@ -107,8 +108,9 @@ data class SearchUiState(
             val period = periodLabel
             return when {
                 onlyPeriod && period != null -> {
-                    val body = if (filters.month != null && filters.year == null) "No entries in $period $currentYear yet." else "No entries in $period yet."
-                    "Nothing in $period" to body
+                    // Home's wording for a month alone: "Nothing in <Month>"; the sentence carries the year.
+                    val title = if (filters.month != null && filters.year == null) MONTH_LABELS[filters.month - 1] else period
+                    "Nothing in $title" to "No entries in $period yet."
                 }
                 criteria.isEmpty() -> "No entries yet" to "Entries you add show up here."
                 else -> {
