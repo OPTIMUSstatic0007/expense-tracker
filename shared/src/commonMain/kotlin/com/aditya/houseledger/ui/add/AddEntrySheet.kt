@@ -195,7 +195,7 @@ private fun InstantSheet(onScrimTap: () -> Unit, modifier: Modifier, content: @C
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxSheetHeight = maxHeight * 0.94f
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).testTag("sheet-scrim")
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).testTag("sheet-scrim").semantics { contentDescription = "Close" }
                 .clickable(onClickLabel = "Close", role = Role.Button, onClick = onScrimTap),
         )
         Surface(

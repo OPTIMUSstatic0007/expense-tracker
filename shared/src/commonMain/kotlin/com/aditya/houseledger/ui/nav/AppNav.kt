@@ -25,6 +25,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -184,7 +187,8 @@ private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.Ent
 
 @Composable
 private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit, onOpen: (Route) -> Unit) {
-    DisposableEffect(stores) { onDispose { stores.releasePushedIfIdle(); stores.releaseLeftFlows() } }
+    // Keyed by route too: with reduced motion one pushed screen replaces another without leaving the composition.
+    DisposableEffect(stores, route) { onDispose { stores.releasePushedIfIdle(); stores.releaseLeftFlows() } }
     when (route) {
         is Route.EntryDetail -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "entry-${route.id}") { EntryDetailViewModel(session, route.id) }
@@ -301,7 +305,7 @@ private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ()
             IconButton(onClick = onBack, Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)) {
                 Icon(Glyphs.Back, contentDescription = "Back")
             }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text(title, Modifier.testTag("sub-title").semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
         }
         Box(Modifier.weight(1f)) { content() }
     }
