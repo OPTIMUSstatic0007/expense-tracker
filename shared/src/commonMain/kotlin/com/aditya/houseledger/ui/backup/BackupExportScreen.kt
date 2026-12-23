@@ -2,18 +2,21 @@ package com.aditya.houseledger.ui.backup
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,9 +25,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -37,7 +42,8 @@ import com.aditya.houseledger.ui.APP_NAME
 @Composable
 fun BackupExportRoute(vm: BackupExportViewModel, onRestore: () -> Unit, modifier: Modifier = Modifier) {
     val ui by vm.state.collectAsState()
-    BackupExportScreen(ui, vm::setPassword, vm::setConfirm, vm::submit, vm::recoveryKeyStored, vm::changePassword, onRestore, modifier)
+    BackupExportScreen(ui, vm::setPassword, vm::setConfirm, vm::submit, vm::recoveryKeyStored, vm::changePassword, onRestore, modifier,
+        onWeekly = vm::setWeekly, onWeeklyPassword = vm::setWeeklyPassword, onWeeklyConfirm = vm::confirmWeekly, onWeeklyCancel = vm::cancelWeeklySetup)
 }
 
 @Composable
@@ -50,6 +56,10 @@ fun BackupExportScreen(
     onChangePassword: () -> Unit,
     onRestore: () -> Unit,
     modifier: Modifier = Modifier,
+    onWeekly: (Boolean) -> Unit = {},
+    onWeeklyPassword: (String) -> Unit = {},
+    onWeeklyConfirm: () -> Unit = {},
+    onWeeklyCancel: () -> Unit = {},
 ) {
     Column(
         modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).testTag("backup-export"),
@@ -87,9 +97,37 @@ fun BackupExportScreen(
                 Body(ui.savedAs.orEmpty())
             }
         }
+        if (ui.stage == ExportStage.PASSWORD || ui.stage == ExportStage.DONE) Weekly(ui, onWeekly, onWeeklyPassword, onWeeklyConfirm, onWeeklyCancel)
         if (ui.busy && ui.stage != ExportStage.LOADING) Body("Working…")
         ui.message?.let { Notice(it, "backup-message") }
         if (ui.stage != ExportStage.RECOVERY_KEY && ui.stage != ExportStage.LOADING) Quiet("Restore from a backup", !ui.busy, "backup-open-restore", onRestore)
+    }
+}
+
+@Composable
+private fun Weekly(ui: BackupExportUi, onWeekly: (Boolean) -> Unit, onPassword: (String) -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val setup = ui.weeklySetup
+    val on = ui.weeklyFolder != null || setup != null
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, enabled = !ui.busy, role = Role.Switch, onValueChange = { if (setup != null) onCancel() else onWeekly(it) }).testTag("weekly-switch"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Automatic weekly backup", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text(
+                ui.weeklyFolder?.let { "Saved in $it. Old files are never deleted." } ?: "Saves a new file in a folder you choose",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(on, onCheckedChange = null, enabled = !ui.busy)
+    }
+    if (on) Body("A folder on this phone is lost if the phone is. Pick one that copies itself elsewhere, or a memory card, and copy a file off the phone now and then.")
+    ui.weeklyError?.let { Notice(it, "weekly-error") }
+    if (setup != null) {
+        Body("Folder: ${setup.folder.displayName}")
+        SecretField(setup.password, onPassword, "Your backup password", setup.error, "weekly-password", enabled = !ui.busy)
+        Primary("Turn on", !ui.busy && setup.password.isNotEmpty(), "weekly-confirm", onConfirm)
+        Quiet("Cancel", !ui.busy, "weekly-cancel", onCancel)
     }
 }
 

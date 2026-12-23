@@ -54,7 +54,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /** Minimal CloudStore: pushes succeed (or throw), pulls are empty, the household doc always exists. */
-private class TestCloudStore : CloudStore {
+internal class TestCloudStore : CloudStore {
     @Volatile var failPush = false
     @Volatile var pushes = 0
 
@@ -76,7 +76,7 @@ private class TestCloudStore : CloudStore {
     override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> = emptyList()
 }
 
-private class TestAuth(user: SignedInUser?) : AuthGateway {
+internal class TestAuth(user: SignedInUser?) : AuthGateway {
     override val user = MutableStateFlow(user)
     override suspend fun signOut() { user.value = null }
 }

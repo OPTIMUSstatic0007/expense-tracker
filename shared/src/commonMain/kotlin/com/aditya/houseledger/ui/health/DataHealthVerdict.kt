@@ -19,6 +19,8 @@ data class HealthInputs(
     val newestPointHealthy: Boolean?,
     val now: Long,
     val downloadFailures: Int = 0,
+    /** Why the last automatic weekly backup failed, in plain words. */
+    val weeklyExportError: String? = null,
 )
 
 /** The verdict and, for anything but [HealthLevel.SAFE], the plain reasons for it (worst first). */
@@ -50,6 +52,8 @@ fun verdict(i: HealthInputs): HealthVerdict {
     val backup = i.lastOffPhoneAt
     if (backup == null) attention += "No backup saved off this phone yet"
     else if (i.now - backup > 7 * DAY_MS) attention += "Last backup off this phone was ${agoLabel(i.now - backup)}"
+
+    i.weeklyExportError?.let { attention += it.removeSuffix(".") }
 
     val level = when {
         risk.isNotEmpty() -> HealthLevel.AT_RISK

@@ -8,6 +8,7 @@ import com.aditya.houseledger.legacy.ImportReport
 import com.aditya.houseledger.money.formatInr
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.BackupLog
+import com.aditya.houseledger.session.WEEKLY_EXPORT_ERROR_KEY
 import com.aditya.houseledger.session.csvExporter
 import com.aditya.houseledger.session.legacyImportFlow
 import com.aditya.houseledger.sync.CloudCollection
@@ -136,6 +137,7 @@ class DataHealthViewModel(
         val points = session.points.list().sortedByDescending { it.createdAt }
         val lastSync = db.syncStateDao().getByKey("sync.lastSuccessAt")?.value?.toLongOrNull()
         val lastBackup = BackupLog(db).lastOffPhoneExport()
+        val weeklyError = db.syncStateDao().getByKey(WEEKLY_EXPORT_ERROR_KEY)?.value?.ifEmpty { null }
         val waiting = failures.map { it.tableName }.distinct().associateWith { waitingIds(it) }
         val rows = failures.sortedWith(compareBy({ it.tableName }, { it.rowId })).map { f ->
             val download = f.rowId !in waiting.getValue(f.tableName)
@@ -147,7 +149,7 @@ class DataHealthViewModel(
         }
         val ui = DataHealthUi(
             loading = false,
-            verdict = verdict(HealthInputs(unsynced, failures.size, lastSync, lastBackup, points.firstOrNull()?.healthy, now, rows.count { it.download })),
+            verdict = verdict(HealthInputs(unsynced, failures.size, lastSync, lastBackup, points.firstOrNull()?.healthy, now, rows.count { it.download }, weeklyError)),
             phoneCount = session.ledger.liveEntryCount().toLong(),
             lastSyncLabel = lastSync?.let { formatWhen(it, zone) } ?: "Not synced yet",
             lastBackupLabel = lastBackup?.let { formatWhen(it, zone) } ?: "Never",

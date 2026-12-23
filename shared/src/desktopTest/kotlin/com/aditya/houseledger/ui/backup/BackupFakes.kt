@@ -3,6 +3,7 @@ package com.aditya.houseledger.ui.backup
 import com.aditya.houseledger.platform.BackupPlatform
 import com.aditya.houseledger.platform.FileGateway
 import com.aditya.houseledger.platform.FileRef
+import com.aditya.houseledger.platform.FolderRef
 import com.aditya.houseledger.platform.SecretStore
 
 class FakeFileGateway : FileGateway {
@@ -18,6 +19,14 @@ class FakeFileGateway : FileGateway {
         saved[ref.uri] = bytes
     }
     override suspend fun read(ref: FileRef): ByteArray = toOpen!!
+
+    var folder: FolderRef? = FolderRef("tree", "Backups")
+    var folderGone = false
+    override suspend fun pickFolder() = folder
+    override suspend fun writeInFolder(folder: FolderRef, name: String, bytes: ByteArray) {
+        if (folderGone) throw java.io.IOException("permission revoked")
+        saved["${folder.displayName}/$name"] = bytes
+    }
 }
 
 class FakeSecretStore : SecretStore {

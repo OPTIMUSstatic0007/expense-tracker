@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.money.toOccurredDate
 import com.aditya.houseledger.platform.BackupPlatform
+import com.aditya.houseledger.platform.FolderRef
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.BackupLog
+import com.aditya.houseledger.session.WeeklyExport
+import com.aditya.houseledger.session.recoveryKeyName
 import com.aditya.houseledger.ui.APP_NAME
 import com.aditya.houseledger.ui.detail.formatWhen
 import kotlinx.coroutines.CancellationException
@@ -39,7 +42,14 @@ data class BackupExportUi(
     val savedAs: String? = null,
     val busy: Boolean = false,
     val message: String? = null,
+    /** Where the weekly backup goes; null when it is off. */
+    val weeklyFolder: String? = null,
+    val weeklyError: String? = null,
+    /** Folder picked, password still to be entered. */
+    val weeklySetup: WeeklySetup? = null,
 )
+
+data class WeeklySetup(val folder: FolderRef, val password: String = "", val error: String? = null)
 
 /**
  * Exports an encrypted backup to a file the user picks. The recovery key is kept only once the owner says they stored it,
@@ -54,13 +64,15 @@ class BackupExportViewModel(
     private val _state = MutableStateFlow(BackupExportUi())
     val state: StateFlow<BackupExportUi> = _state.asStateFlow()
 
-    private val keyName = "backup.recoveryKey.${session.user.uid}"
+    private val weekly = WeeklyExport(session, platform, zone)
+    private val keyName = recoveryKeyName(session.user.uid)
     private val checkName = "backup.passwordCheck.${session.user.uid}"
 
     init {
         work("Couldn't open Backup. Close it and open it again.") {
             val ready = platform.secrets.get(keyName) != null && platform.secrets.get(checkName) != null
             val last = BackupLog(session.db).lastOffPhoneExport()
+            showWeekly()
             _state.update {
                 it.copy(
                     stage = if (ready) ExportStage.PASSWORD else ExportStage.SETUP,
@@ -97,6 +109,7 @@ class BackupExportViewModel(
                     val stored = platform.secrets.get(keyName)
                     if (stored != null) {
                         platform.secrets.put(checkName, session.backupFiles.passwordCheck(s.password.toCharArray()).toCharArray())
+                        weekly.passwordChanged(s.password)
                         export(s.password, stored.concatToString())
                     } else {
                         val shownBefore = session.db.syncStateDao().getByKey(RECOVERY_KEY_SHOWN_KEY) != null
@@ -133,8 +146,50 @@ class BackupExportViewModel(
             platform.secrets.put(keyName, key.toCharArray())
             platform.secrets.put(checkName, session.backupFiles.passwordCheck(s.password.toCharArray()).toCharArray())
             session.db.syncStateDao().upsert(SyncStateEntity(RECOVERY_KEY_SHOWN_KEY, session.clock.nowMs().toString()))
+            weekly.passwordChanged(s.password)
             _state.update { it.copy(stage = ExportStage.PASSWORD, recoveryKey = null) }
             export(s.password, key)
+        }
+    }
+
+    private suspend fun showWeekly() {
+        val folder = weekly.folder()?.displayName
+        val error = weekly.lastError()
+        _state.update { it.copy(weeklyFolder = folder, weeklyError = error) }
+    }
+
+    /** The switch: on asks for a folder and then the password, off stops it and keeps the files already made. */
+    fun setWeekly(on: Boolean) {
+        if (on) {
+            work("Couldn't use that folder. Choose another one.") {
+                val folder = platform.files.pickFolder() ?: return@work
+                _state.update { it.copy(weeklySetup = WeeklySetup(folder)) }
+            }
+        } else {
+            work("Couldn't turn off the weekly backup. Try again.") {
+                weekly.disable()
+                _state.update { it.copy(weeklySetup = null) }
+                showWeekly()
+            }
+        }
+    }
+
+    fun setWeeklyPassword(text: String) = _state.update { it.copy(weeklySetup = it.weeklySetup?.copy(password = text, error = null)) }
+    fun cancelWeeklySetup() = _state.update { if (it.busy) it else it.copy(weeklySetup = null) }
+
+    /** Checks the password, makes the first backup in the folder, and only then turns the weekly one on. */
+    fun confirmWeekly() {
+        val setup = _state.value.weeklySetup ?: return
+        work("Couldn't save a backup in ${setup.folder.displayName}. The weekly backup is still off. Choose another folder.") {
+            val check = platform.secrets.get(checkName)
+            if (check == null || !session.backupFiles.passwordMatches(setup.password.toCharArray(), check.concatToString())) {
+                _state.update { it.copy(weeklySetup = setup.copy(error = "That isn't the password you set for backups")) }
+                return@work
+            }
+            _state.update { it.copy(weeklySetup = null) }
+            weekly.enable(setup.folder, setup.password)
+            showWeekly()
+            _state.update { it.copy(lastBackupLabel = formatWhen(session.clock.nowMs(), zone), message = "Saved the first one in ${setup.folder.displayName}.") }
         }
     }
 

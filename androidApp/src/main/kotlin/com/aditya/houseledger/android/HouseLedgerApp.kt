@@ -11,6 +11,7 @@ import com.aditya.houseledger.android.di.appModule
 import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.android.work.SyncScheduler
+import com.aditya.houseledger.android.work.WeeklyExportWorker
 import com.aditya.houseledger.session.SessionStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             modules(appModule)
         }
         scheduleDailyMaintenance()
+        scheduleWeeklyExport()
         // The session opens off the main thread once Firebase reports a signed-in user; no user means no session.
         try {
             get<SessionStarter>().start(appScope)
@@ -57,6 +59,20 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             get<ForegroundSync>().start(appScope)
         } catch (e: Throwable) {
             Log.e(DailyMaintenanceWorker.TAG, "Could not start sync triggers", e)
+        }
+    }
+
+    /** Always scheduled; the worker does nothing while the weekly backup is off. */
+    private fun scheduleWeeklyExport() {
+        try {
+            val request = PeriodicWorkRequestBuilder<WeeklyExportWorker>(7, TimeUnit.DAYS)
+                .setConstraints(Constraints.Builder().setRequiresStorageNotLow(true).build())
+                .build()
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                WeeklyExportWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request,
+            )
+        } catch (e: Throwable) {
+            Log.e(DailyMaintenanceWorker.TAG, "Could not schedule the weekly backup", e)
         }
     }
 

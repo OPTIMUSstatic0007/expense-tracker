@@ -13,6 +13,7 @@ import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.android.work.SyncWorker
+import com.aditya.houseledger.android.work.WeeklyExportWorker
 import androidx.work.WorkManager
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
@@ -77,6 +78,7 @@ val appModule = module {
 
     workerOf(::DailyMaintenanceWorker)
     workerOf(::SyncWorker)
+    workerOf(::WeeklyExportWorker)
 
     single { DebugController(get(), get(), get(), get(), get()) }
 }
