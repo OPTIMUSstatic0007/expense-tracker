@@ -22,7 +22,9 @@ import com.aditya.houseledger.ui.nav.Route
 @Composable
 fun MoreScreen(onOpen: (Route) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Item("Wallets") { onOpen(Route.Wallets) }
         Item("Categories") { onOpen(Route.Categories) }
+        Item("Tags") { onOpen(Route.Tags) }
         Item("Data health") { onOpen(Route.DataHealth) }
         Item("Recently deleted") { onOpen(Route.RecentlyDeleted) }
         Item("Backup") { onOpen(Route.BackupExport) }

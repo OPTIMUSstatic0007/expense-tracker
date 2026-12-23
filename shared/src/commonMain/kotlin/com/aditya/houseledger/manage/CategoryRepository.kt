@@ -43,6 +43,14 @@ class CategoryRepository(private val session: AccountSession) {
 
     suspend fun unarchive(id: String) = change(id) { it.copy(archived = false) }
 
+    /** Swaps the category with its neighbour in the shown list. Does nothing at either end. */
+    suspend fun move(id: String, up: Boolean) = db.writeTx {
+        val shown = db.categoryDao().getAll().filter { it.sync.deletedAt == null && !it.archived }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id })).map { it.id }
+        val order = moved(shown, id, up) ?: return@writeTx
+        order.forEachIndexed { i, category -> change(category) { it.copy(sortOrder = i) } }
+    }
+
     private suspend fun change(id: String, edit: suspend (CategoryEntity) -> CategoryEntity) = db.writeTx {
         val old = db.categoryDao().getById(id)?.takeIf { it.sync.deletedAt == null }
             ?: throw InvalidEntry("That category no longer exists.")

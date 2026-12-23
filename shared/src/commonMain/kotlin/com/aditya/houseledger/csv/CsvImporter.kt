@@ -2,6 +2,7 @@
 
 package com.aditya.houseledger.csv
 
+import com.aditya.houseledger.manage.TagNames
 import com.aditya.houseledger.backup.points.PointKind
 import com.aditya.houseledger.backup.points.RestorePoints
 import com.aditya.houseledger.core.Clock
@@ -82,7 +83,7 @@ class CsvImporter(
             .associateBy { it.name.trim().lowercase() }
         val matcher = categoryMatcher()
         val tagByName = HashMap<String, String>().apply {
-            db.tagDao().getAll().filter { it.sync.deletedAt == null }.forEach { putIfAbsent(it.name.trim().lowercase(), it.id) }
+            db.tagDao().getAll().filter { it.sync.deletedAt == null }.forEach { putIfAbsent(TagNames.normalise(it.name) ?: it.name.lowercase(), it.id) }
         }
         var imported = 0
         var duplicates = 0
@@ -104,8 +105,8 @@ class CsvImporter(
                         ?: createCategory(categoryName, if (kind == EntryKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE, matcher)
                     else -> null
                 }
-                val tagIds = csvTextIn(f.col(9)).split(' ').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.map { name ->
-                    tagByName.getOrPut(name.lowercase()) { createTag(name) }
+                val tagIds = csvTextIn(f.col(9)).split(' ').mapNotNull { TagNames.normalise(it) }.distinct().map { name ->
+                    tagByName.getOrPut(name) { createTag(name) }
                 }
                 entries.add(
                     EntryDraft(

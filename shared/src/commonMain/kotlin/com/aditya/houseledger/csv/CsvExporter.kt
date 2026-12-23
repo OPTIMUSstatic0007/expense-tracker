@@ -2,6 +2,7 @@
 
 package com.aditya.houseledger.csv
 
+import com.aditya.houseledger.manage.TagNames
 import com.aditya.houseledger.data.HouseLedgerDatabase
 import com.aditya.houseledger.data.entities.EntryEntity
 import kotlinx.datetime.TimeZone
@@ -43,7 +44,7 @@ class CsvExporter(
     suspend fun export(fromDate: String?, toDate: String?): String {
         val wallets = db.walletDao().getAll().associate { it.id to it.name }
         val categories = db.categoryDao().getAll().associate { it.id to it.name }
-        val tagNames = db.tagDao().getAll().associate { it.id to it.name }
+        val tagNames = db.tagDao().getAll().associate { it.id to (TagNames.normalise(it.name) ?: it.name) }
         val tagsByEntry = db.entryTagDao().getAll().groupBy({ it.entryId }, { it.tagId })
         val members = db.memberDao().getAll().associate { it.uid to it.displayName }
 

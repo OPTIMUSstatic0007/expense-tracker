@@ -18,8 +18,9 @@ import kotlinx.coroutines.flow.Flow
 /** Read-only aggregates over the FULL entries table. Every total is one SQL statement; deleted rows never count. */
 @Dao
 interface LedgerDao {
+    /** Every live entry, plus the opening balances of wallets that still exist (hidden ones count: the money is there). */
     @Query(
-        """SELECT (SELECT COALESCE(SUM(openingBalancePaise), 0) FROM wallets) +
+        """SELECT (SELECT COALESCE(SUM(openingBalancePaise), 0) FROM wallets WHERE deletedAt IS NULL) +
            (SELECT COALESCE(SUM(CASE kind WHEN 'INCOME' THEN amountPaise WHEN 'EXPENSE' THEN -amountPaise
                                           WHEN 'ADJUSTMENT' THEN amountPaise ELSE 0 END), 0)
             FROM entries WHERE deletedAt IS NULL)""",
@@ -27,7 +28,7 @@ interface LedgerDao {
     suspend fun totalBalance(): Long
 
     @Query(
-        """SELECT COALESCE((SELECT openingBalancePaise FROM wallets WHERE id = :walletId), 0) +
+        """SELECT COALESCE((SELECT openingBalancePaise FROM wallets WHERE id = :walletId AND deletedAt IS NULL), 0) +
            (SELECT COALESCE(SUM(CASE
                 WHEN walletId = :walletId THEN
                     CASE kind WHEN 'INCOME' THEN amountPaise WHEN 'EXPENSE' THEN -amountPaise

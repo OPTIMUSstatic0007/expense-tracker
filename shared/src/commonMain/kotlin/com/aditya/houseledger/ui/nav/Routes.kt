@@ -23,4 +23,8 @@ sealed interface Route {
     @Serializable data class Restore(val source: String) : Route
     @Serializable data object Settings : Route
     @Serializable data object Categories : Route
+    @Serializable data object Wallets : Route
+    @Serializable data object Tags : Route
+    /** Search, already narrowed to one tag. */
+    @Serializable data class TagEntries(val tagId: String) : Route
 }

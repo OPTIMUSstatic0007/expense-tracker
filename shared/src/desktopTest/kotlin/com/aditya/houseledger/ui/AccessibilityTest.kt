@@ -149,6 +149,17 @@ class AccessibilityTest : HealthHarness() {
         waitForTag("category-name")
         found += problems("new category")
         onNodeWithTag("category-cancel").performClick()
+        push("wallets", Route.Wallets, "wallet-row-Cash")
+        onNodeWithTag("wallet-order").performClick()
+        waitForTag("move-up-Cash")
+        found += problems("wallet order")
+        onNodeWithTag("wallet-add").performClick()
+        waitForTag("wallet-name")
+        found += problems("new wallet")
+        onNodeWithTag("wallet-cancel").performClick()
+        runBlocking { s.db.tagDao().insert(com.aditya.houseledger.data.entities.TagEntity("trip", ids.householdId, "trip", com.aditya.houseledger.data.SyncMeta(1, "uA"))) }
+        push("tags", Route.Tags, "tag-row-trip")
+        push("tag entries", Route.TagEntries("trip"), "search-field")
         push("settings", Route.Settings, "sign-out")
         runBlocking {
             secrets.put(recoveryKeyName("uA"), "k".toCharArray())

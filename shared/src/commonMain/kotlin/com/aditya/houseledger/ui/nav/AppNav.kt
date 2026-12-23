@@ -72,6 +72,11 @@ import com.aditya.houseledger.ui.switching.CompareViewModel
 import com.aditya.houseledger.ui.switching.SwitchingRoute
 import com.aditya.houseledger.ui.manage.CategoriesRoute
 import com.aditya.houseledger.ui.manage.CategoriesViewModel
+import com.aditya.houseledger.ui.manage.TagsRoute
+import com.aditya.houseledger.ui.manage.TagsViewModel
+import com.aditya.houseledger.ui.manage.WalletsRoute
+import com.aditya.houseledger.ui.manage.WalletsViewModel
+import com.aditya.houseledger.ui.search.SearchFilters
 import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
@@ -245,6 +250,20 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "categories") { CategoriesViewModel(session) }
             CategoriesRoute(vm)
         }
+        Route.Wallets -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "wallets") { WalletsViewModel(session) }
+            WalletsRoute(vm)
+        }
+        Route.Tags -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "tags") { TagsViewModel(session) }
+            TagsRoute(vm, onShowEntries = { onOpen(Route.TagEntries(it)) })
+        }
+        is Route.TagEntries -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "tag-${route.tagId}") {
+                SearchViewModel(session, initial = SearchFilters(tagIds = setOf(route.tagId)))
+            }
+            SearchRoute(vm, onOpenEntry = { onOpen(Route.EntryDetail(it)) })
+        }
         Route.Settings -> {
             val host = LocalSettingsHost.current
             if (host == null) EmptyState("No settings here", "This device doesn't offer any settings.") else {
@@ -323,6 +342,9 @@ private fun titleOf(route: Route): String = when (route) {
     Route.Switching -> "Switching from the old app"
     Route.Settings -> "Settings"
     Route.Categories -> "Categories"
+    Route.Wallets -> "Wallets"
+    Route.Tags -> "Tags"
+    is Route.TagEntries -> "Search"
     Route.RecentlyDeleted -> "Recently deleted"
     Route.Search -> "Search"
     Route.ImportReport -> "Import report"

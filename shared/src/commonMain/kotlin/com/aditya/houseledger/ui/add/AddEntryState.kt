@@ -1,5 +1,6 @@
 package com.aditya.houseledger.ui.add
 
+import com.aditya.houseledger.manage.TagNames
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.money.formatInr
 
@@ -37,10 +38,10 @@ data class AddEntryState(
     fun withPayee(text: String) = copy(payee = text)
     fun withDate(epochMs: Long) = copy(occurredAt = epochMs)
 
-    /** Adds a tag by name (a leading # and surrounding spaces are dropped); a name already present in any case is ignored. */
+    /** Adds a tag by name, tidied by [TagNames]; one already present is ignored. */
     fun addTag(name: String): AddEntryState {
-        val clean = name.trim().trimStart('#').trim()
-        if (clean.isEmpty() || tagNames.any { it.equals(clean, ignoreCase = true) }) return this
+        val clean = TagNames.normalise(name) ?: return this
+        if (tagNames.any { TagNames.same(it, clean) }) return this
         return copy(tagNames = tagNames + clean)
     }
 

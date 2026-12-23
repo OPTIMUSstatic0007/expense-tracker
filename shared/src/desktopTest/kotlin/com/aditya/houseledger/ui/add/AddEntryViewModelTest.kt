@@ -242,7 +242,7 @@ class AddEntryViewModelTest {
         assertTrue(second.save())
         val tags = s.db.tagDao().getAll()
         assertEquals(2, tags.size)
-        assertEquals(setOf("Diwali", "Trip"), tags.map { it.name }.toSet())
+        assertEquals(setOf("diwali", "trip"), tags.map { it.name }.toSet())
         val links = s.db.entryTagDao().getAll()
         assertEquals(3, links.size)
         assertEquals(2, links.count { it.tagId == tagId })
@@ -250,6 +250,6 @@ class AddEntryViewModelTest {
         // Editing shows the tag names and keeps them.
         val editId = s.db.entryDao().getAll().first { it.amountPaise == 2000L }.id
         val edit = vm(s, editId)
-        assertEquals(setOf("Diwali", "Trip"), edit.ready().form.tagNames.toSet())
+        assertEquals(setOf("diwali", "trip"), edit.ready().form.tagNames.toSet())
     }
 }

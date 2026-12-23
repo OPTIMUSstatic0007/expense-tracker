@@ -140,14 +140,16 @@ class SearchViewModel(
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
     private val pageSize: Int = SEARCH_PAGE_SIZE,
     private val debounceMs: Long = SEARCH_DEBOUNCE_MS,
+    /** What is already narrowed when the screen opens. */
+    initial: SearchFilters = SearchFilters(),
     /** Test seam: runs at the start of every query, before it touches the database. */
     private val beforeQuery: suspend (EntryFilter) -> Unit = {},
 ) : ViewModel() {
-    private val _state = MutableStateFlow(SearchUiState(currentYear = toOccurredDate(session.clock.nowMs(), zone).take(4).toInt()))
+    private val _state = MutableStateFlow(SearchUiState(filters = initial, currentYear = toOccurredDate(session.clock.nowMs(), zone).take(4).toInt()))
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
     private val text = MutableStateFlow("")
-    private val filters = MutableStateFlow(SearchFilters())
+    private val filters = MutableStateFlow(initial)
 
     /** Where the list was scrolled to when the screen was left. */
     var scrollIndex = 0

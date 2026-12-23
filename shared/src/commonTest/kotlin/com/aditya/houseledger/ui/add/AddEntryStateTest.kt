@@ -46,7 +46,7 @@ class AddEntryStateTest {
 
     @Test fun tagsAreTrimmedAndDeduplicated() {
         val s = base().addTag(" #Diwali ").addTag("diwali").addTag("  ").addTag("trip")
-        assertEquals(listOf("Diwali", "trip"), s.tagNames)
+        assertEquals(listOf("diwali", "trip"), s.tagNames)
         assertEquals(listOf("trip"), s.removeTag("diwali").tagNames)
     }
 

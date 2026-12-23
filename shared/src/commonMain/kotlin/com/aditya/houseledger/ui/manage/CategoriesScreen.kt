@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,12 +44,19 @@ fun CategoriesRoute(vm: CategoriesViewModel, modifier: Modifier = Modifier) {
     val ui by vm.state.collectAsState()
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
 
+    var ordering by rememberSaveable { mutableStateOf(false) }
+
     LazyColumn(
         modifier.fillMaxSize().testTag("categories"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
     ) {
         item("add") {
-            Button({ editing = NEW }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("category-add")) { Text("Add a category") }
+            Column {
+                Button({ editing = NEW }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("category-add")) { Text("Add a category") }
+                if (ui.shown.size > 1) {
+                    TextButton({ ordering = !ordering }, Modifier.heightIn(min = 48.dp).testTag("category-order")) { Text(if (ordering) "Done" else "Change order") }
+                }
+            }
         }
         ui.error?.let { message ->
             item("error") {
@@ -58,7 +66,12 @@ fun CategoriesRoute(vm: CategoriesViewModel, modifier: Modifier = Modifier) {
                 )
             }
         }
-        items(ui.shown, key = { it.id }) { CategoryRow(it, "Hide", { editing = it.id }) { vm.setHidden(it.id, true) } }
+        itemsIndexed(ui.shown, key = { _, c -> c.id }) { i, c ->
+            CategoryRow(
+                c, "Hide", { editing = c.id }, { vm.setHidden(c.id, true) },
+                move = if (ordering) ({ MoveButtons(c.name, i == 0, i == ui.shown.lastIndex) { up -> vm.move(c.id, up) } }) else null,
+            )
+        }
         if (ui.hidden.isNotEmpty()) {
             item("hidden") {
                 Column(Modifier.padding(top = 16.dp)) {
@@ -69,7 +82,7 @@ fun CategoriesRoute(vm: CategoriesViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            items(ui.hidden, key = { it.id }) { CategoryRow(it, "Show", { editing = it.id }) { vm.setHidden(it.id, false) } }
+            items(ui.hidden, key = { it.id }) { CategoryRow(it, "Show", { editing = it.id }, { vm.setHidden(it.id, false) }) }
         }
     }
 
@@ -89,7 +102,7 @@ fun CategoriesRoute(vm: CategoriesViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CategoryRow(c: CategoryEntity, action: String, onEdit: () -> Unit, onAction: () -> Unit) {
+private fun CategoryRow(c: CategoryEntity, action: String, onEdit: () -> Unit, onAction: () -> Unit, move: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).heightIn(min = 56.dp).clickable(onClickLabel = "Change", role = Role.Button, onClick = onEdit).testTag("category-row-${c.name}"),
@@ -101,7 +114,7 @@ private fun CategoryRow(c: CategoryEntity, action: String, onEdit: () -> Unit, o
                 Text(kindLabel(c.kind), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        TextButton(
+        if (move != null) move() else TextButton(
             onAction,
             Modifier.heightIn(min = 48.dp).testTag("category-${action.lowercase()}-${c.name}").semantics { contentDescription = "$action ${c.name}" },
         ) { Text(action) }

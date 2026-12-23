@@ -1,5 +1,6 @@
 package com.aditya.houseledger.ui.add
 
+import com.aditya.houseledger.manage.TagNames
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aditya.houseledger.data.CategoryKind
@@ -102,8 +103,10 @@ class AddEntryViewModel(
         val live = db.categoryDao().getAll().filter { it.sync.deletedAt == null }
         allCategories = live.filter { !it.archived }
             .sortedWith(compareByDescending<CategoryEntity> { uses[it.id] ?: 0 }.thenBy { it.sortOrder }.thenBy { it.id })
+        // An edited entry keeps offering its own wallets, even if they were hidden since.
+        val own = editId?.let { db.entryDao().getById(it) }?.let { setOf(it.walletId, it.toWalletId) }.orEmpty()
         val wallets = db.walletDao().getAll()
-            .filter { !it.archived && it.sync.deletedAt == null }
+            .filter { (!it.archived || it.id in own) && it.sync.deletedAt == null }
             .sortedWith(compareBy<WalletEntity> { it.sortOrder }.thenBy { it.id })
 
         val form: AddEntryState
@@ -254,7 +257,7 @@ class AddEntryViewModel(
         val live = tags.getAll().filter { it.sync.deletedAt == null }.toMutableList()
         val household = session.db.householdDao().firstId() ?: error("No household yet")
         return names.map { name ->
-            live.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id ?: run {
+            live.firstOrNull { TagNames.same(it.name, name) }?.id ?: run {
                 val tag = TagEntity(
                     session.ids.newId(), household, name,
                     SyncMeta(editedAt = session.clock.nowMs(), editedBy = session.user.uid, dirty = true),
