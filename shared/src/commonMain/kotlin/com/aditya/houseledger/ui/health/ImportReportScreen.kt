@@ -56,7 +56,8 @@ fun ImportReportScreen(
 
     val report = ui.report
     if (ui.loading && ui.error == null) { Column(modifier.fillMaxSize()) {}; return }
-    if (report == null) {
+    // Without a report there can still be CSV entries to place, or the result of placing the last of them.
+    if (report == null && ui.unmatched.isEmpty() && ui.message == null && ui.error == null) {
         EmptyState("Nothing imported yet", "Once your old app's entries are imported, a summary shows here.", modifier)
         return
     }
@@ -64,32 +65,34 @@ fun ImportReportScreen(
         ui.error?.let { item { Text(it, Modifier.padding(20.dp).testTag("report-error"), color = MaterialTheme.colorScheme.error) } }
         ui.message?.let { item { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("report-message"), color = MaterialTheme.colorScheme.onBackground) } }
 
-        item { Heading("What was imported") }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp).testTag("report-counts")) {
-                Count("New entries", report.created)
-                Count("Updated", report.updated)
-                Count("Already the same", report.unchanged)
-                Count("Deleted in the old app", report.tombstoned)
-                Count("Couldn't be imported", report.rejected)
-            }
-        }
-
-        item { Heading("Your newer edits that were kept (${ui.clashes.size})") }
-        if (ui.clashes.isEmpty()) {
-            item { Quiet("Nothing clashed.", "report-no-clashes") }
-        } else {
-            items(ui.clashes, key = { "clash-${it.entryId}" }) { c ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 4.dp).testTag("clash-${c.entryId}"), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(c.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
-                        Text(c.dateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(c.amountLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+        if (report != null) {
+            item { Heading("What was imported") }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp).testTag("report-counts")) {
+                    Count("New entries", report.created)
+                    Count("Updated", report.updated)
+                    Count("Already the same", report.unchanged)
+                    Count("Deleted in the old app", report.tombstoned)
+                    Count("Couldn't be imported", report.rejected)
                 }
             }
+
+            item { Heading("Your newer edits that were kept (${ui.clashes.size})") }
+            if (ui.clashes.isEmpty()) {
+                item { Quiet("Nothing clashed.", "report-no-clashes") }
+            } else {
+                items(ui.clashes, key = { "clash-${it.entryId}" }) { c ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 4.dp).testTag("clash-${c.entryId}"), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                            Text(c.dateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(c.amountLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                    }
+                }
+            }
+            item { TextButton(onOpenConflicts, Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp).testTag("report-open-conflicts")) { Text("See the old versions") } }
         }
-        item { TextButton(onOpenConflicts, Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp).testTag("report-open-conflicts")) { Text("See the old versions") } }
 
         item { Heading("Payment methods it couldn't match") }
         if (ui.unmatched.isEmpty()) {
@@ -109,9 +112,11 @@ fun ImportReportScreen(
             }
         }
 
-        item { Heading("Entries the import put in a default wallet") }
-        item { DefaultedBlock(ui.incomeDefaulted, "Income", "income", ui.busy, "move-income") { moveKind = EntryKind.INCOME.name } }
-        item { DefaultedBlock(ui.expenseDefaulted, "Expenses", "expenses", ui.busy, "move-expense") { moveKind = EntryKind.EXPENSE.name } }
+        if (report != null) {
+            item { Heading("Entries the import put in a default wallet") }
+            item { DefaultedBlock(ui.incomeDefaulted, "Income", "income", ui.busy, "move-income") { moveKind = EntryKind.INCOME.name } }
+            item { DefaultedBlock(ui.expenseDefaulted, "Expenses", "expenses", ui.busy, "move-expense") { moveKind = EntryKind.EXPENSE.name } }
+        }
     }
 
     remapText?.let { text ->

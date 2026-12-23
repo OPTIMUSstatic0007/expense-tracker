@@ -107,10 +107,14 @@ fun DataHealthScreen(
         }
 
         if (ui.failures.isNotEmpty()) {
-            item { SectionTitle("Changes that couldn't upload") }
+            item { SectionTitle("Changes that couldn't sync") }
             items(ui.failures, key = { "${it.tableName}/${it.rowId}" }) { f ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("failure-${f.tableName}-${f.rowId}")) {
                     Text(f.what, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text(
+                        if (f.download) "Couldn't be read from the cloud" else "Couldn't be uploaded",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground,
+                    )
                     Text(f.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     Text(
                         "Tried ${f.attempts} ${if (f.attempts == 1) "time" else "times"}. ${f.nextTryLabel}.",
@@ -122,7 +126,7 @@ fun DataHealthScreen(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("retry-${f.tableName}-${f.rowId}")
                                 .semantics { contentDescription = "Retry ${f.what}" },
                         ) { Text("Retry") }
-                        TextButton(
+                        if (!f.download) TextButton(
                             onClick = { onDismiss(f) }, enabled = !ui.busy,
                             modifier = Modifier.heightIn(min = 48.dp).testTag("dismiss-${f.tableName}-${f.rowId}")
                                 .semantics { contentDescription = "Dismiss ${f.what}" },
@@ -204,7 +208,7 @@ fun DataHealthScreen(
             )
         }
         item { ActionButton("Re-import from old app", enabled = !ui.busy, reason = null, tag = "health-reimport", onClick = onReimport) }
-        if (ui.lastImport != null) {
+        if (ui.lastImport != null || ui.hasUnmatchedPayments) {
             item { LinkRow("Open the import report", "open-import-report", onOpenImportReport) }
         }
         item { LinkRow("Changes that lost a conflict (${ui.lostChanges})", "open-conflicts", onOpenConflicts) }

@@ -309,4 +309,39 @@ class LegacyImporterTest {
         assertEquals(listOf(PointKind.BEFORE_ACTION to "before import"), created)
         assertEquals("p1", report.beforeImportPointId)
     }
+
+    @Test
+    fun moveOutOfADefaultWalletSurvivesReimports(): Unit = runBlocking {
+        val imp = importer()
+        val rows = listOf(tx("i1", type = "Credit", category = "Salary"), tx("e1"))
+        imp.import(rows)
+        clock.now += 1000
+        repo.update(db.entryDao().getById("i1")!!.copy(walletId = ids.upi))
+        repo.update(db.entryDao().getById("e1")!!.copy(walletId = ids.card))
+
+        val same = imp.import(rows)
+        assertEquals(2, same.unchanged)
+        assertTrue(same.clashes.isEmpty())
+
+        // A later edit in the old app brings its new amount, and leaves the wallet the user picked.
+        val later = clock.now + 5000
+        val edited = imp.import(listOf(tx("i1", 300.0, type = "Credit", category = "Salary", updatedAt = later), tx("e1", 400.0, updatedAt = later)))
+        assertEquals(2, edited.updated)
+        assertEquals(0, edited.incomeDefaultedToBank)
+        assertEquals(0, edited.expenseDefaultedToCash)
+        val income = db.entryDao().getById("i1")!!
+        val expense = db.entryDao().getById("e1")!!
+        assertEquals(30000 to ids.upi, income.amountPaise.toInt() to income.walletId)
+        assertEquals(40000 to ids.card, expense.amountPaise.toInt() to expense.walletId)
+    }
+
+    @Test
+    fun anUnmovedDefaultFollowsAKindChangeInTheOldApp(): Unit = runBlocking {
+        val imp = importer()
+        imp.import(listOf(tx("k1")))
+        assertEquals(ids.cash, db.entryDao().getById("k1")!!.walletId)
+        // Nobody moved it, so once it turns out to be income it belongs in Bank, not in the expense default.
+        imp.import(listOf(tx("k1", type = "Credit", updatedAt = t0 + 10)))
+        assertEquals(ids.bank, db.entryDao().getById("k1")!!.walletId)
+    }
 }

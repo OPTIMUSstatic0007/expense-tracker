@@ -157,10 +157,13 @@ class LegacyImporter(
         val (notes, payee, paymentText) = parseNote(row.note)
         val category = matcher.find(row.category)
         var wallet = wallets.resolve(paymentText, kind)
-        if (wallet.outcome == WalletOutcome.OTHER) {
-            // The user moved this entry out of Other (remapPaymentText): respect that.
+        if (wallet.outcome != WalletOutcome.MATCHED) {
+            // The user moved this entry out of Other or a default wallet: respect that. "Moved" means it is not where
+            // an import would have put it as it was, so an untouched default still follows a kind change in the old app.
             val local = db.entryDao().getById(row.id)
-            if (local != null && local.legacyPaymentText == paymentText.ifBlank { null } && local.walletId != wallet.walletId) {
+            if (local != null && local.legacyPaymentText == paymentText.ifBlank { null } &&
+                local.walletId != wallets.resolve(paymentText, local.kind).walletId
+            ) {
                 wallet = ResolvedWallet(local.walletId, WalletOutcome.MATCHED)
             }
         }

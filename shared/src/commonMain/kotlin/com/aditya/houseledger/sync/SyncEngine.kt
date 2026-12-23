@@ -310,6 +310,10 @@ class SyncEngine(
         }
     }
 
+    /** Ids in [collection] still waiting to upload. A failed row that is not among them failed while downloading. */
+    suspend fun waitingToUpload(collection: CloudCollection): Set<String> =
+        syncables.first { it.collection == collection }.dirtyRows().mapTo(HashSet()) { it.id }
+
     private enum class RowResult { PUSHED, REMOTE_WON, FAILED, SKIPPED }
 
     private suspend fun pushRow(hid: String, syncable: Syncable, row: LocalRow, failure: SyncFailureEntity?): RowResult {

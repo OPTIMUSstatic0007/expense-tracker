@@ -32,15 +32,23 @@ interface EntryDao {
 
     /**
      * Live entries of [kind] in [walletId] that the legacy import placed there by default: no payment text was
-     * recorded, and the id is not one of this app's own (UUID-shaped) ids, so it is an old-app id.
+     * recorded, and the row was created at the very moment it is dated. Only the legacy import sets both from the old
+     * app's one timestamp; the add sheet and the CSV import set createdAt to the time of saving. (Ids can't tell them
+     * apart: the old app used UUIDs too.) A row whose date was changed afterwards is missed, never moved wrongly.
      */
     @Query(
         """SELECT id FROM entries WHERE deletedAt IS NULL AND kind = :kind AND walletId = :walletId AND legacyPaymentText IS NULL
-           AND id NOT LIKE '________-____-____-____-____________' ORDER BY occurredAt, id""",
+           AND createdAt = occurredAt AND recurringRuleId IS NULL ORDER BY occurredAt, id""",
     )
     suspend fun defaultedLegacyIds(kind: com.aditya.houseledger.data.EntryKind, walletId: String): List<String>
 
-    /** Live entries the legacy import recorded with this payment text that still sit in [walletId]. */
-    @Query("SELECT COUNT(*) FROM entries WHERE deletedAt IS NULL AND legacyPaymentText = :text AND walletId = :walletId")
-    suspend fun countWithPaymentTextIn(text: String, walletId: String): Int
+    /** The old app's payment texts still on live entries in [walletId], from any import, with how many entries each has. */
+    @Query(
+        """SELECT legacyPaymentText AS text, COUNT(*) AS count FROM entries
+           WHERE deletedAt IS NULL AND walletId = :walletId AND legacyPaymentText IS NOT NULL AND legacyPaymentText != ''
+           GROUP BY legacyPaymentText ORDER BY COUNT(*) DESC, legacyPaymentText""",
+    )
+    suspend fun paymentTextsIn(walletId: String): List<PaymentTextCount>
 }
+
+data class PaymentTextCount(val text: String, val count: Int)

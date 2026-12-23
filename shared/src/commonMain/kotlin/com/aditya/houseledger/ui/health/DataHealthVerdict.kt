@@ -8,7 +8,8 @@ enum class HealthLevel { SAFE, ATTENTION, AT_RISK }
 
 /**
  * What the Data health screen knows. [newestPointHealthy] is true when the newest restore point on this phone passed
- * its integrity check, false when it did not, and null when the phone has no restore point at all.
+ * its integrity check, false when it did not, and null when the phone has no restore point at all. [failures] counts
+ * every failed row; [downloadFailures] says how many of them are cloud items this phone could not read.
  */
 data class HealthInputs(
     val dirty: Int,
@@ -17,6 +18,7 @@ data class HealthInputs(
     val lastOffPhoneAt: Long?,
     val newestPointHealthy: Boolean?,
     val now: Long,
+    val downloadFailures: Int = 0,
 )
 
 /** The verdict and, for anything but [HealthLevel.SAFE], the plain reasons for it (worst first). */
@@ -30,7 +32,11 @@ fun verdict(i: HealthInputs): HealthVerdict {
     val risk = mutableListOf<String>()
     val attention = mutableListOf<String>()
 
-    if (i.failures > 0) risk += if (i.failures == 1) "1 change couldn't upload" else "${i.failures} changes couldn't upload"
+    val uploads = i.failures - i.downloadFailures
+    if (uploads > 0) risk += if (uploads == 1) "1 change couldn't upload" else "$uploads changes couldn't upload"
+    if (i.downloadFailures > 0) {
+        risk += if (i.downloadFailures == 1) "1 item in the cloud couldn't be read" else "${i.downloadFailures} items in the cloud couldn't be read"
+    }
     when (i.newestPointHealthy) {
         true -> Unit
         false -> risk += "The newest restore point on this phone failed its check"

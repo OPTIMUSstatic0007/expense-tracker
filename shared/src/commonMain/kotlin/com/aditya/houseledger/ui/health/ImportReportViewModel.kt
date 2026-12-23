@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 
-/** A payment text the import could not match to a wallet, with how many entries still sit in Other because of it. */
+/** A payment text an import could not match to a wallet, with how many entries still sit in Other because of it. */
 data class UnmatchedRow(val text: String, val count: Int)
 
 /** A kind of entry the import put in a default wallet, [count] of which are still there. */
@@ -34,7 +34,7 @@ data class WalletOption(val id: String, val name: String)
 
 data class ImportReportUi(
     val loading: Boolean = true,
-    /** Null when nothing has been imported yet. */
+    /** Null when nothing has been imported from the old app's cloud yet; a CSV import has no report. */
     val report: ImportReport? = null,
     val clashes: List<ClashRow> = emptyList(),
     val unmatched: List<UnmatchedRow> = emptyList(),
@@ -89,10 +89,9 @@ class ImportReportViewModel(
                 ClashRow(e.id, entryTitleOf(e, names.categoryOrNull(e.categoryId)), formatDate(e.occurredAt, zone), formatInr(e.amountPaise))
             }
         }
-        val unmatched = report?.unmatchedPaymentTexts.orEmpty().keys.mapNotNull { text ->
-            val n = if (other == null) 0 else db.entryDao().countWithPaymentTextIn(text, other.id)
-            if (n > 0) UnmatchedRow(text, n) else null
-        }
+        // From the entries, not from the last report: a re-import that changed nothing reports no texts, and a CSV import
+        // saves no report, but their entries can still be waiting in Other.
+        val unmatched = if (other == null) emptyList() else db.entryDao().paymentTextsIn(other.id).map { UnmatchedRow(it.text, it.count) }
         suspend fun defaulted(kind: EntryKind, walletKind: WalletKind): DefaultedRow? {
             val from = db.walletDao().firstOfKind(walletKind) ?: return null
             val n = db.entryDao().defaultedLegacyIds(kind, from.id).size

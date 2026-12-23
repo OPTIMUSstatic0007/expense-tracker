@@ -20,6 +20,7 @@ import com.aditya.houseledger.legacy.LegacyTransaction
 import com.aditya.houseledger.platform.ThemeMode
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.addOneEntry
+import com.aditya.houseledger.session.csvImporter
 import com.aditya.houseledger.sync.CloudCollection
 import com.aditya.houseledger.sync.RemoteDoc
 import com.aditya.houseledger.testing.fixtureZone
@@ -263,5 +264,47 @@ class DataHealthScreenTest : HealthHarness() {
         show(vm(s, files), files)
         scrollTo("open-conflicts")
         onNodeWithTag("open-conflicts").assertTextContains("(0)", substring = true)
+    }
+
+    /** A session whose one failure is a cloud document this phone cannot read. */
+    private fun withFailedPull(): AccountSession = runBlocking {
+        val s = session(); s.addOneEntry(); s.engine.syncOnce()
+        cloud.setRemote(s.db.householdDao().firstId()!!, CloudCollection.ENTRIES, RemoteDoc("bad", buildJsonObject { put("kind", "EXPENSE") }, null))
+        s.engine.pull()
+        assertNotNull(s.db.syncFailureDao().getById("entries", "bad"))
+        s
+    }
+
+    @Test fun aDownloadFailureIsNamedAsOneAndCannotBeDismissed() = runComposeUiTest {
+        val s = withFailedPull()
+        val files = FakeHealthFiles()
+        val v = vm(s, files)
+        show(v, files)
+        waitForTag("health-verdict")
+        onNodeWithTag("health-verdict").assertTextContains("1 item in the cloud couldn't be read", substring = true)
+        scrollTo("failure-entries-bad")
+        onNodeWithText("Couldn't be read from the cloud").assertExists()
+        onNodeWithText("An entry in the cloud").assertExists()
+        assertTrue(!has("dismiss-entries-bad"))
+        onNodeWithTag("retry-entries-bad").performClick()
+        waitForTag("health-message")
+        onNodeWithTag("health-message").assertTextContains("Still couldn't read it", substring = true)
+
+        // Even a stale row that reaches the view model must not erase the only record of the missing entry.
+        v.dismiss(v.state.value.failures.single())
+        runBlocking { withTimeout(10_000) { v.state.first { !it.busy && it.message?.contains("can't be dismissed") == true } } }
+        assertNotNull(runBlocking { s.db.syncFailureDao().getById("entries", "bad") })
+    }
+
+    @Test fun theImportReportOpensForACsvImportWithUnmatchedPayments() = runComposeUiTest {
+        val s = session()
+        runBlocking {
+            s.csvImporter(fixtureZone).import(
+                "Date,Entry Type,Category,Expense Type,Paid To,Notes,Debit,Credit,Balance\n2026-11-03,Debit,Groceries,Zelle,DMart,milk,50.00,,\n",
+            )
+        }
+        val files = FakeHealthFiles()
+        show(vm(s, files), files)
+        scrollTo("open-import-report")
     }
 }

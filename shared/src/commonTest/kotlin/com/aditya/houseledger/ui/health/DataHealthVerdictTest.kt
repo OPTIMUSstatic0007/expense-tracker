@@ -33,6 +33,13 @@ class DataHealthVerdictTest {
         assertEquals(HealthLevel.AT_RISK, verdict(inputs(healthy = null)).level)
     }
 
+    @Test fun uploadsAndDownloadsThatFailedAreCountedApart() {
+        val both = HealthInputs(0, 3, now - 1000, now - 2 * day, true, now, downloadFailures = 1)
+        assertEquals(listOf("2 changes couldn't upload", "1 item in the cloud couldn't be read"), verdict(both).reasons)
+        val downloads = verdict(both.copy(failures = 2, downloadFailures = 2))
+        assertEquals(HealthVerdict(HealthLevel.AT_RISK, listOf("2 items in the cloud couldn't be read")), downloads)
+    }
+
     @Test fun boundariesAreInclusive() {
         assertEquals(HealthLevel.SAFE, verdict(inputs(lastOffPhoneAt = now - 7 * day)).level)
         assertEquals(HealthLevel.ATTENTION, verdict(inputs(lastOffPhoneAt = now - 7 * day - 1)).level)

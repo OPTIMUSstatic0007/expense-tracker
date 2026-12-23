@@ -106,7 +106,7 @@ fun SwitchingScreen(
         ConfirmDialog(
             title = "Add ${diffs.size} balance ${if (diffs.size == 1) "adjustment" else "adjustments"}?",
             body = diffs.joinToString("\n") { "${it.name}: ${formatInr(it.currentPaise)} to ${formatInr(it.actualPaise)} (${formatInr(it.differencePaise, showPlus = true)})" } +
-                "\n\nEach one is an entry you can see and edit later.",
+                "\n\nEach one shows up in your entries. To change a balance again, enter its new amount here.",
             confirmLabel = "Add",
             onConfirm = onConfirm, onDismiss = onCancel,
         )

@@ -3,6 +3,7 @@ package com.aditya.houseledger.ui.health
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aditya.houseledger.csv.CsvCodec
+import com.aditya.houseledger.data.WalletKind
 import com.aditya.houseledger.legacy.ImportReport
 import com.aditya.houseledger.money.formatInr
 import com.aditya.houseledger.session.AccountSession
@@ -34,7 +35,10 @@ sealed interface CloudCount {
     data object Unreachable : CloudCount
 }
 
-/** One row that could not sync. [what] names it in words; [tableName] and [rowId] are for the buttons. */
+/**
+ * One row that could not sync. [what] names it in words; [tableName] and [rowId] are for the buttons. [download] is true
+ * for a cloud item this phone could not read: normal sync does not fetch it again, so this row is the only record of it.
+ */
 data class FailureRow(
     val tableName: String,
     val rowId: String,
@@ -42,6 +46,7 @@ data class FailureRow(
     val error: String,
     val attempts: Int,
     val nextTryLabel: String,
+    val download: Boolean = false,
 )
 
 data class PointRow(val id: String, val label: String, val whenLabel: String, val healthy: Boolean)
@@ -57,6 +62,8 @@ data class DataHealthUi(
     val failures: List<FailureRow> = emptyList(),
     val points: List<PointRow> = emptyList(),
     val lastImport: ImportReport? = null,
+    /** True when imported entries still sit in Other under a payment method no wallet matched. */
+    val hasUnmatchedPayments: Boolean = false,
     /** Versions that lost a conflict and can still be brought back. */
     val lostChanges: Int = 0,
     val csvFrom: String = "",
@@ -129,22 +136,25 @@ class DataHealthViewModel(
         val points = session.points.list().sortedByDescending { it.createdAt }
         val lastSync = db.syncStateDao().getByKey("sync.lastSuccessAt")?.value?.toLongOrNull()
         val lastBackup = BackupLog(db).lastOffPhoneExport()
+        val waiting = failures.map { it.tableName }.distinct().associateWith { waitingIds(it) }
         val rows = failures.sortedWith(compareBy({ it.tableName }, { it.rowId })).map { f ->
+            val download = f.rowId !in waiting.getValue(f.tableName)
             FailureRow(
-                tableName = f.tableName, rowId = f.rowId, what = describe(f.tableName, f.rowId, names),
-                error = f.error, attempts = f.attempts,
-                nextTryLabel = if (f.nextAttemptAt <= now) "Ready to try again" else "Next automatic try ${formatWhen(f.nextAttemptAt, zone)}",
+                tableName = f.tableName, rowId = f.rowId, what = describe(f.tableName, f.rowId, names, download),
+                error = f.error, attempts = f.attempts, download = download,
+                nextTryLabel = if (download) "Tap Retry to read it again" else if (f.nextAttemptAt <= now) "Ready to try again" else "Next automatic try ${formatWhen(f.nextAttemptAt, zone)}",
             )
         }
         val ui = DataHealthUi(
             loading = false,
-            verdict = verdict(HealthInputs(unsynced, failures.size, lastSync, lastBackup, points.firstOrNull()?.healthy, now)),
+            verdict = verdict(HealthInputs(unsynced, failures.size, lastSync, lastBackup, points.firstOrNull()?.healthy, now, rows.count { it.download })),
             phoneCount = session.ledger.liveEntryCount().toLong(),
             lastSyncLabel = lastSync?.let { formatWhen(it, zone) } ?: "Not synced yet",
             lastBackupLabel = lastBackup?.let { formatWhen(it, zone) } ?: "Never",
             unsynced = unsynced, failures = rows,
             points = points.map { PointRow(it.id, it.label, formatWhen(it.createdAt, zone), it.healthy) },
             lastImport = importFlow().lastReport(),
+            hasUnmatchedPayments = db.walletDao().firstOfKind(WalletKind.OTHER)?.let { db.entryDao().paymentTextsIn(it.id).isNotEmpty() } ?: false,
             lostChanges = lost,
         )
         _state.update { old ->
@@ -155,10 +165,13 @@ class DataHealthViewModel(
         }
     }
 
-    private suspend fun describe(table: String, rowId: String, names: Names): String = when (table) {
+    private suspend fun waitingIds(table: String): Set<String> =
+        CloudCollection.entries.firstOrNull { it.path == table }?.let { session.engine.waitingToUpload(it) }.orEmpty()
+
+    private suspend fun describe(table: String, rowId: String, names: Names, download: Boolean): String = when (table) {
         CloudCollection.ENTRIES.path -> session.db.entryDao().getById(rowId)?.let { e ->
             "${entryTitleOf(e, names.categoryOrNull(e.categoryId))}, ${formatInr(e.amountPaise)}"
-        } ?: "An entry that is no longer on this phone"
+        } ?: if (download) "An entry in the cloud" else "An entry that is no longer on this phone"
         CloudCollection.WALLETS.path -> session.db.walletDao().getById(rowId)?.name?.let { "Wallet $it" } ?: "A wallet"
         CloudCollection.CATEGORIES.path -> session.db.categoryDao().getById(rowId)?.name?.let { "Category $it" } ?: "A category"
         CloudCollection.TAGS.path -> "A tag"
@@ -219,11 +232,21 @@ class DataHealthViewModel(
         val collection = CloudCollection.entries.firstOrNull { it.path == row.tableName } ?: return@work "That item can't be retried."
         session.engine.retry(collection, row.rowId)
         val stillFailing = session.db.syncFailureDao().getById(row.tableName, row.rowId) != null
-        if (stillFailing) "Still couldn't upload it. The error is shown on its row." else "Done. That change is up to date."
+        when {
+            !stillFailing -> "Done. That change is up to date."
+            row.rowId in waitingIds(row.tableName) -> "Still couldn't upload it. The error is shown on its row."
+            else -> "Still couldn't read it from the cloud. The error is shown on its row."
+        }
     }
 
-    /** Removes the failure note. A change that is still waiting stays queued and is tried again by the next sync. */
+    /**
+     * Removes the failure note of a change waiting to upload; the change stays queued and the next sync tries it again.
+     * A download failure is refused: its note is the only sign that the phone is missing something.
+     */
     fun dismiss(row: FailureRow) = work("Couldn't dismiss that. Try again.") {
+        if (row.rowId !in waitingIds(row.tableName)) {
+            return@work "This one can't be dismissed: the cloud has something this phone couldn't read."
+        }
         session.db.syncFailureDao().delete(row.tableName, row.rowId)
         "Dismissed. A change that is still waiting will be tried again with the next sync."
     }

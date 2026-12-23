@@ -121,6 +121,8 @@ class SwitchingTest : HealthHarness() {
         onNodeWithTag("switching-review").performClick()
         // The confirm lists exactly what will be added; nothing is written before it.
         onNodeWithText("Add 1 balance adjustment?").assertExists()
+        // An adjustment can't be edited on its own, so the last words before balances change must not promise it.
+        onNodeWithText("To change a balance again, enter its new amount here.", substring = true).assertExists()
         assertEquals(0, runBlocking { s.adjustments().size })
         onNodeWithTag("confirm-yes").performClick()
         waitFor("the adjustment to be added") { runBlocking { s.adjustments().size } == 1 }
