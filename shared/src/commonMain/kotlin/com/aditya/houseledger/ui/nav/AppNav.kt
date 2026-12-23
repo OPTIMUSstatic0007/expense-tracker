@@ -72,17 +72,18 @@ import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
 import com.aditya.houseledger.ui.insights.InsightsTab
 import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
+import com.aditya.houseledger.ui.settings.LocalSettingsHost
 import com.aditya.houseledger.ui.settings.MoreScreen
+import com.aditya.houseledger.ui.settings.SettingsRoute
+import com.aditya.houseledger.ui.settings.SettingsViewModel
 
 /**
  * The signed-in app: four tabs behind a bottom bar, screens pushed over them, and the add-entry sheet over the
  * current tab. Back closes the sheet first, then a pushed screen, then returns to Home from any other tab.
- *
- * [debugContent] hosts the Plan 2 debug screen (reachable from More) until Data health replaces it.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier, debugContent: (@Composable () -> Unit)? = null) {
+fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier) {
     // Screen view models belong to the session, not to this composition, so a rotation keeps them.
     val storeOwner = remember(stores, session.user.uid) { stores.ownerFor(session.user.uid) }
 
@@ -90,17 +91,15 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     val tab = Tab.entries[tabIndex]
     // Held by the session stores, so a rotation on a pushed screen comes back to it; sign-out clears it.
     val pushed = stores.pushedRoutes
-    var debugOpen by remember { mutableStateOf(false) }
     // Saved, so a rotation with the sheet open comes back to the same form.
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var sheetEditId by rememberSaveable { mutableStateOf<String?>(null) }
     val openSheet: (String?) -> Unit = { id -> sheetEditId = id; sheetOpen = true }
 
-    val overlayOpen = pushed.isNotEmpty() || debugOpen
+    val overlayOpen = pushed.isNotEmpty()
     val pop: () -> Unit = { pushed.removeAt(pushed.lastIndex) }
     // The open sheet handles Back itself (it may need to ask before closing).
-    BackHandler(enabled = !sheetOpen && debugOpen) { debugOpen = false }
-    BackHandler(enabled = !sheetOpen && !debugOpen && pushed.isNotEmpty(), onBack = pop)
+    BackHandler(enabled = !sheetOpen && pushed.isNotEmpty(), onBack = pop)
     BackHandler(enabled = !sheetOpen && !overlayOpen && tab != Tab.Home) { tabIndex = Tab.Home.ordinal }
     // A pushed screen's view model stops observing the database once the stack is back at a tab. That happens when the
     // last pushed screen leaves the composition (see PushedContent), not when the stack empties: the leaving screen is
@@ -108,7 +107,6 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
 
     val motion = LocalMotion.current
     val screen: Screen = when {
-        debugOpen -> Screen.Debug
         pushed.isNotEmpty() -> Screen.Pushed(pushed.last())
         else -> Screen.TabScreen(tab)
     }
@@ -123,7 +121,6 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     ) { padding ->
         val content: @Composable (Screen) -> Unit = { target ->
             when (target) {
-                Screen.Debug -> SubScreen("Debug", onBack = { debugOpen = false }) { debugContent?.invoke() }
                 is Screen.Pushed -> SubScreen(titleOf(target.route), onBack = pop) {
                     PushedContent(target.route, session, stores, onEdit = openSheet, onOpen = { pushed.add(it) })
                 }
@@ -133,7 +130,6 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
                     onOpen = { pushed.add(it) },
                     onEdit = { openSheet(it) },
                     onAdd = { openSheet(null) },
-                    onDebug = if (debugContent != null) ({ debugOpen = true }) else null,
                 )
             }
         }
@@ -178,9 +174,8 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     }
 }
 
-/** What is on screen: the debug screen, a pushed route, or a tab. Keyed by value so a leaving screen keeps its own content. */
+/** What is on screen: a pushed route, or a tab. Keyed by value so a leaving screen keeps its own content. */
 private sealed interface Screen {
-    data object Debug : Screen
     data class Pushed(val route: Route) : Screen
     data class TabScreen(val tab: Tab) : Screen
 }
@@ -240,6 +235,13 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
                 RestoreRoute(vm)
             }
         }
+        Route.Settings -> {
+            val host = LocalSettingsHost.current
+            if (host == null) EmptyState("No settings here", "This device doesn't offer any settings.") else {
+                val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "settings") { SettingsViewModel(session, host) }
+                SettingsRoute(vm, onBackUp = { onOpen(Route.BackupExport) }, onDataHealth = { onOpen(Route.DataHealth) })
+            }
+        }
         else -> EmptyState("Not built yet", "This screen arrives in a later step.")
     }
 }
@@ -264,7 +266,6 @@ private fun TabContent(
     onOpen: (Route) -> Unit,
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
-    onDebug: (() -> Unit)?,
 ) {
     if (tab == Tab.Home) {
         // Home draws its own greeting, tagged title-home.
@@ -286,7 +287,7 @@ private fun TabContent(
                 Tab.Home -> Unit
                 Tab.Insights -> InsightsTab(session)
                 Tab.Budgets -> BudgetsPlaceholder()
-                Tab.More -> MoreScreen(onOpen = onOpen, onDebug = onDebug)
+                Tab.More -> MoreScreen(onOpen = onOpen)
             }
         }
     }

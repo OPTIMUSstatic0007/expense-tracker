@@ -9,6 +9,7 @@ import com.aditya.houseledger.platform.FolderRef
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.BackupLog
 import com.aditya.houseledger.session.WeeklyExport
+import com.aditya.houseledger.session.passwordCheckName
 import com.aditya.houseledger.session.recoveryKeyName
 import com.aditya.houseledger.ui.APP_NAME
 import com.aditya.houseledger.ui.detail.formatWhen
@@ -66,7 +67,7 @@ class BackupExportViewModel(
 
     private val weekly = WeeklyExport(session, platform, zone)
     private val keyName = recoveryKeyName(session.user.uid)
-    private val checkName = "backup.passwordCheck.${session.user.uid}"
+    private val checkName = passwordCheckName(session.user.uid)
 
     init {
         work("Couldn't open Backup. Close it and open it again.") {

@@ -114,7 +114,6 @@ class RootScreenTest {
                         listRestorePoints = { points },
                         exportRestorePoint = { _, p -> exported = p },
                     ),
-                    debugContent = { androidx.compose.material3.Text("Debug host") },
                 )
             }
         }
@@ -199,9 +198,10 @@ class RootScreenTest {
         onNodeWithTag("tab-budgets").performClick()
         onNodeWithText("No budgets yet").assertIsDisplayed()
         onNodeWithTag("tab-more").performClick()
-        listOf("Data health", "Recently deleted", "Backup", "Switching from the old app", "Settings", "Debug").forEach {
+        listOf("Data health", "Recently deleted", "Backup", "Switching from the old app", "Settings").forEach {
             onNodeWithText(it).assertIsDisplayed()
         }
+        assertEquals(0, onAllNodesWithText("Debug").fetchSemanticsNodes().size)
     }
 
     @Test

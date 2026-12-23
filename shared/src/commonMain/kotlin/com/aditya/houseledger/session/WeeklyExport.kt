@@ -12,6 +12,11 @@ import kotlinx.datetime.TimeZone
 
 /** SecretStore key of the recovery key that every later backup of [uid] is also locked with. */
 fun recoveryKeyName(uid: String) = "backup.recoveryKey.$uid"
+fun passwordCheckName(uid: String) = "backup.passwordCheck.$uid"
+private fun weeklyPasswordName(uid: String) = "autoExport.password.$uid"
+
+/** Everything this device keeps in its secret store for [uid]'s backups. */
+fun backupSecretNames(uid: String) = listOf(recoveryKeyName(uid), passwordCheckName(uid), weeklyPasswordName(uid))
 
 /**
  * The weekly automatic backup of one account. The folder and the last error live in the account's database, the password
@@ -23,7 +28,7 @@ class WeeklyExport(
     private val platform: BackupPlatform,
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
 ) {
-    private val passwordName = "autoExport.password.${session.user.uid}"
+    private val passwordName = weeklyPasswordName(session.user.uid)
 
     /** The chosen folder; null when the weekly backup is off. */
     suspend fun folder(): FolderRef? {

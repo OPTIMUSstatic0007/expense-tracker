@@ -55,6 +55,9 @@ class AccountDataRemover(
         deleteDbFiles(session.user.uid)
     }
 
+    /** True once no account is open any more, as after a successful [remove]. */
+    fun isClosed(): Boolean = sessions.current.value == null
+
     private companion object {
         const val DAY_MS = 24L * 3600 * 1000
     }

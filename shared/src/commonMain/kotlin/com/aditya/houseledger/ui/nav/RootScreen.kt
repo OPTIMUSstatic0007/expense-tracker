@@ -59,15 +59,14 @@ fun RootScreen(
     inputs: RootInputs,
     actions: RootActions,
     modifier: Modifier = Modifier,
-    debugContent: (@Composable () -> Unit)? = null,
 ) {
     val user by inputs.user.collectAsState()
     val phase by inputs.phase.collectAsState()
     val error by inputs.lastError.collectAsState()
     val session by inputs.session.collectAsState()
     val stores = viewModel { SessionStores() }
-    val appVisible = user != null && phase is StartPhase.Open
-    // Sign-out (or a failed open) stops the screens' view models; rotation never gets here.
+    val appVisible = user != null && phase is StartPhase.Open && session != null
+    // Sign-out, removing the account's data (its session closes first) or a failed open stops the screens' view models; rotation never gets here.
     // Runs in the same apply pass that removes AppNav, so the view models stop before the database closes.
     DisposableEffect(appVisible) {
         if (!appVisible) stores.clear()
@@ -96,7 +95,7 @@ fun RootScreen(
                 val s = setup
                 when {
                     s == null -> Opening()
-                    s.finished && open != null -> AppNav(open, stores, debugContent = debugContent)
+                    s.finished && open != null -> AppNav(open, stores)
                     else -> OnboardingScreen(setup = s, error = error, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
                 }
             }

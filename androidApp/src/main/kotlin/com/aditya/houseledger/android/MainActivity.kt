@@ -7,14 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
-import com.aditya.houseledger.android.debug.DebugActions
-import com.aditya.houseledger.android.debug.DebugController
-import com.aditya.houseledger.android.debug.DebugScreen
 import com.aditya.houseledger.android.platform.AndroidFileGateway
 import com.aditya.houseledger.backup.points.RestorePoint
 import com.aditya.houseledger.backup.points.RestorePointFiles
@@ -32,6 +28,8 @@ import com.aditya.houseledger.ui.APP_NAME
 import com.aditya.houseledger.ui.nav.RootActions
 import com.aditya.houseledger.ui.nav.RootScreen
 import com.aditya.houseledger.ui.nav.rootInputs
+import com.aditya.houseledger.ui.settings.LocalSettingsHost
+import com.aditya.houseledger.ui.settings.SettingsHost
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +38,6 @@ import org.koin.android.ext.android.inject
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val controller: DebugController by inject()
     private val auth: GoogleAuthGateway by inject()
     private val sessions: SessionManager by inject()
     private val starter: SessionStarter by inject()
@@ -49,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val haptics: Haptics by inject()
     private val fileGateway: AndroidFileGateway by inject()
     private val backupPlatform: BackupPlatform by inject()
+    private val settingsHost: SettingsHost by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -61,16 +59,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fileGateway.attach(this)
-        val debugActions = DebugActions(
-            signIn = { controller.signIn(this) },
-            signOut = controller::signOut,
-            syncNow = controller::syncNow,
-            retrySetup = controller::retrySetup,
-            addTestEntry = controller::addTestEntry,
-            retryFailure = controller::retryFailure,
-            importOrReimport = controller::importOrReimport,
-            remap = controller::remap,
-        )
         val actions = RootActions(
             signIn = {
                 lifecycleScope.launch {
@@ -87,12 +75,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform) {
-                    RootScreen(inputs, actions, debugContent = {
-                        val state by controller.state.collectAsState()
-                        LaunchedEffect(Unit) { controller.refreshCloudCount() }
-                        DebugScreen(state, debugActions)
-                    })
+                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost) {
+                    RootScreen(inputs, actions)
                 }
             }
         }

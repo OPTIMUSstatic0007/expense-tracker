@@ -1,5 +1,6 @@
 package com.aditya.houseledger.android.di
 
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.cloud.FirestoreCloudStore
@@ -27,7 +28,8 @@ import com.aditya.houseledger.platform.BackupPlatform
 import com.aditya.houseledger.platform.DeviceSettings
 import com.aditya.houseledger.platform.Haptics
 import com.aditya.houseledger.platform.PlatformUi
-import com.aditya.houseledger.android.debug.DebugController
+import com.aditya.houseledger.session.AccountDataRemover
+import com.aditya.houseledger.ui.settings.SettingsHost
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
@@ -80,10 +82,22 @@ val appModule = module {
     workerOf(::SyncWorker)
     workerOf(::WeeklyExportWorker)
 
-    single { DebugController(get(), get(), get(), get(), get()) }
+    single {
+        val context = androidContext()
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        // deleteDatabase also takes the -wal, -shm and -journal files. Restore points are elsewhere and stay.
+        val remover = AccountDataRemover(get(), { uid ->
+            val name = "houseledger-$uid.db"
+            check(context.deleteDatabase(name) || !context.getDatabasePath(name).exists()) { "the database file could not be deleted" }
+        }, get())
+        SettingsHost(
+            get(), get(), remover, get<BackupPlatform>().secrets,
+            version = "${info.versionName.orEmpty()} (${PackageInfoCompat.getLongVersionCode(info)})",
+        )
+    }
 }
 
-/** Builds the per-session onboarding and import pieces; shared by the session starter and the debug screen. */
+/** Builds the per-session onboarding and import pieces; used by the session starter. */
 class SessionServices(private val cloud: CloudStore, private val clock: Clock) {
     fun onboarding(session: AccountSession) = HouseholdOnboarding(session.db, cloud, session.bootstrap, clock)
 

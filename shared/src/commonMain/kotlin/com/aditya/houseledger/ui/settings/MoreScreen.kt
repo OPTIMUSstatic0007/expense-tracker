@@ -16,19 +16,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import com.aditya.houseledger.ui.nav.Route
 
-/**
- * The More tab. [onDebug] is a temporary entry for the Plan 2 debug screen (Sync now, Retry setup) until Data health
- * exists; it is hidden when null.
- */
+/** The More tab. */
 @Composable
-fun MoreScreen(onOpen: (Route) -> Unit, onDebug: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun MoreScreen(onOpen: (Route) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         Item("Data health") { onOpen(Route.DataHealth) }
         Item("Recently deleted") { onOpen(Route.RecentlyDeleted) }
         Item("Backup") { onOpen(Route.BackupExport) }
         Item("Switching from the old app") { onOpen(Route.Switching) }
         Item("Settings") { onOpen(Route.Settings) }
-        if (onDebug != null) Item("Debug", onClick = onDebug)
     }
 }
 
