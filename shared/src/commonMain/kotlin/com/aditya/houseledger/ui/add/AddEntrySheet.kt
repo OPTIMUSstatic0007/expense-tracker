@@ -90,15 +90,6 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
-/**
- * The "type it" line of the sheet. A later plan supplies one that turns a typed sentence into form fields; until a
- * binding is provided the line is not shown at all.
- */
-fun interface QuickAddBinding {
-    /** Returns [current] with whatever [text] says filled in. */
-    fun apply(text: String, current: AddEntryState): AddEntryState
-}
-
 /** Categories shown before "+ more". */
 private const val VISIBLE_CATEGORIES = 8
 
@@ -112,7 +103,6 @@ fun AddEntrySheetHost(
     vm: AddEntryViewModel,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    quickAdd: QuickAddBinding? = null,
 ) {
     val motion = LocalMotion.current
     val haptics = LocalHaptics.current
@@ -165,7 +155,7 @@ fun AddEntrySheetHost(
     BackHandler(enabled = !confirming) { requestClose() }
 
     val content: @Composable () -> Unit = {
-        AddEntryContent(vm, onSave = save, onCancel = requestClose, quickAdd = quickAdd, onDragDown = requestClose)
+        AddEntryContent(vm, onSave = save, onCancel = requestClose, onDragDown = requestClose)
     }
     if (motion.reduced) {
         InstantSheet(onScrimTap = requestClose, modifier = modifier) { content() }
@@ -221,7 +211,6 @@ private fun AddEntryContent(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onDragDown: () -> Unit,
-    quickAdd: QuickAddBinding?,
 ) {
     val ui by vm.ui.collectAsState()
     val form = ui.form
@@ -246,13 +235,15 @@ private fun AddEntryContent(
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                 ) {
-                    if (quickAdd != null) {
+                    if (form.editingId == null) {
                         var typed by rememberSaveable { mutableStateOf("") }
+                        // Android can end the app in the background and bring back only this text.
+                        LaunchedEffect(Unit) { if (typed.isNotBlank() && !vm.isDirty) vm.quickAdd(typed) }
                         OutlinedTextField(
                             value = typed,
-                            onValueChange = { typed = it; vm.update { f -> quickAdd.apply(it, f) } },
+                            onValueChange = { typed = it; vm.quickAdd(it) },
                             label = { Text("Type it") },
-                            placeholder = { Text("chai 20 cash") },
+                            placeholder = { Text("845 dmart groceries upi") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("type-it"),
                         )
@@ -292,19 +283,18 @@ private fun AddEntryContent(
                         WalletChips(ui.wallets.filter { it.id != form.walletId }, form.toWalletId, onPick = vm::setToWallet)
                     }
 
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = form.note,
-                        onValueChange = vm::setNote,
-                        label = { Text("Note") },
-                        minLines = 1,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth().testTag("note-field"),
-                    )
-
                     MetaRow(vm, form.occurredAt, form.payee, form.tagNames)
                     Spacer(Modifier.height(12.dp))
                 }
+                // Outside the scrolling part, so it can be seen on every screen size.
+                OutlinedTextField(
+                    value = form.note,
+                    onValueChange = vm::setNote,
+                    label = { Text("Note") },
+                    minLines = 1,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("note-field"),
+                )
                 ui.error?.let {
                     Text(
                         it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,

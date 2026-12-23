@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -98,12 +99,12 @@ class AddEntrySheetTest {
 
     private class Shown { var open by mutableStateOf(true) }
 
-    private fun ComposeUiTest.show(vm: AddEntryViewModel, reduced: Boolean = true, quickAdd: QuickAddBinding? = null): Shown {
+    private fun ComposeUiTest.show(vm: AddEntryViewModel, reduced: Boolean = true): Shown {
         val shown = Shown()
         setContent {
             HouseLedgerTheme(ThemeMode.LIGHT, Platform(reduced), systemDark = false) {
                 CompositionLocalProvider(LocalHaptics provides haptics) {
-                    if (shown.open) AddEntrySheetHost(vm, onClose = { shown.open = false }, quickAdd = quickAdd)
+                    if (shown.open) AddEntrySheetHost(vm, onClose = { shown.open = false })
                 }
             }
         }
@@ -178,16 +179,11 @@ class AddEntrySheetTest {
         onNodeWithTag("note-field").assertIsDisplayed()
     }
 
-    @Test fun typeItLineShowsOnlyWithABinding() = runComposeUiTest {
-        val s = session()
-        show(vm(s))
-        assertEquals(0, count("type-it"))
-    }
-
-    @Test fun typeItLineShowsWhenABindingIsProvided() = runComposeUiTest {
-        val s = session()
-        show(vm(s), quickAdd = QuickAddBinding { _, current -> current })
-        onNodeWithTag("type-it").assertIsDisplayed()
+    @Test fun typingASentenceFillsTheSheet() = runComposeUiTest {
+        val s = session(); val v = vm(s)
+        show(v)
+        onNodeWithTag("type-it").assertIsDisplayed().performTextInput("845 dmart groceries")
+        waitUntil(timeoutMillis = 10_000) { v.ui.value.form.let { it.amount.paise == 84_500L && it.payee == "dmart" && it.categoryId != null } }
     }
 
     @Test fun dismissWithChangesAsksToConfirm() = runComposeUiTest {

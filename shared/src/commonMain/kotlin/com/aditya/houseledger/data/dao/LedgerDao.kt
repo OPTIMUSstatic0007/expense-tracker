@@ -9,6 +9,7 @@ import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.EntryTagEntity
 import com.aditya.houseledger.ledger.CategoryTotal
 import com.aditya.houseledger.ledger.CategoryUse
+import com.aditya.houseledger.ledger.PayeeCategory
 import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.MonthSummary
 import com.aditya.houseledger.ledger.MonthTotal
@@ -89,6 +90,14 @@ interface LedgerDao {
            GROUP BY categoryId""",
     )
     suspend fun categoryUsage(sinceDate: String): List<CategoryUse>
+
+    /** Every payee with the categories used for it since [sinceDate]: least used first, and on a tie the older one first. */
+    @Query(
+        """SELECT lower(trim(payee)) AS payee, categoryId AS categoryId FROM entries
+           WHERE deletedAt IS NULL AND categoryId IS NOT NULL AND trim(payee) <> '' AND occurredDate >= :sinceDate
+           GROUP BY lower(trim(payee)), categoryId ORDER BY COUNT(*), MAX(occurredAt)""",
+    )
+    suspend fun payeeCategories(sinceDate: String): List<PayeeCategory>
 
     /** Keyset page: alive rows strictly before (beforeAt, beforeId) in `occurredAt DESC, id DESC` order. */
     @Query(

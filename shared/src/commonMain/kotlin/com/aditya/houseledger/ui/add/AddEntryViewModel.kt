@@ -1,6 +1,8 @@
 package com.aditya.houseledger.ui.add
 
 import com.aditya.houseledger.manage.TagNames
+import com.aditya.houseledger.quickadd.QuickAddContext
+import com.aditya.houseledger.quickadd.QuickAddParser
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aditya.houseledger.data.CategoryKind
@@ -30,6 +32,7 @@ import kotlinx.datetime.minus
 
 const val LAST_WALLET_KEY = "ui.lastWalletId"
 const val CATEGORY_USAGE_DAYS = 90
+const val PAYEE_LEARNING_DAYS = 180
 
 data class AddEntryUi(
     val loading: Boolean = true,
@@ -130,6 +133,12 @@ class AddEntryViewModel(
             form = AddEntryState(walletId = walletId, occurredAt = now)
         }
         initial = form
+        if (editId == null) {
+            val learnedSince = LocalDate.parse(toOccurredDate(now, zone)).minus(DatePeriod(days = PAYEE_LEARNING_DAYS)).toString()
+            // Rarest first, so the most used category of a payee is the one that stays.
+            val payees = db.ledgerDao().payeeCategories(learnedSince).associate { it.payee.lowercase() to it.categoryId }
+            quickContext = QuickAddContext(wallets, allCategories, payees)
+        }
         _ui.update { it.copy(loading = false, form = form, wallets = wallets, categories = categoriesFor(form.kind), categoryNames = live.mapTo(mutableSetOf()) { c -> c.name }) }
     }
 
@@ -147,8 +156,47 @@ class AddEntryViewModel(
 
     private fun edit(f: (AddEntryState) -> AddEntryState) = _ui.update { it.copy(form = f(it.form)) }
 
-    /** For callers that rewrite several fields at once, such as a quick-add parser. */
-    fun update(change: (AddEntryState) -> AddEntryState) = edit(change)
+    private var quickContext = QuickAddContext(emptyList(), emptyList())
+
+    /** The form before anything was typed, and as the last typed text left it. */
+    private var quickBase: AddEntryState? = null
+    private var quickLast: AddEntryState? = null
+
+    /** Fields the user has set themselves since typing began; the sentence never touches them again. */
+    private val byHand = mutableSetOf<QuickField>()
+
+    private enum class QuickField { KIND, AMOUNT, WALLET, CATEGORY, PAYEE, TAGS }
+
+    /**
+     * Fills a new entry's form from a typed sentence. A field that no longer holds what the sentence put there was
+     * changed by hand and is left alone; what the sentence stops saying goes back to how it was.
+     */
+    fun quickAdd(text: String) {
+        val now = _ui.value.form
+        if (_ui.value.loading || now.editingId != null) return
+        val base = quickBase ?: now.also { quickBase = it }
+        val last = quickLast ?: base
+        if (now.kind != last.kind || base.kind != EntryKind.EXPENSE) byHand += QuickField.KIND
+        if (now.amount != last.amount) byHand += QuickField.AMOUNT
+        if (now.walletId != last.walletId) byHand += QuickField.WALLET
+        // Changing the type empties the category, so an empty one may always be filled.
+        if (now.categoryId == null) byHand -= QuickField.CATEGORY else if (now.categoryId != last.categoryId) byHand += QuickField.CATEGORY
+        if (now.payee != last.payee) byHand += QuickField.PAYEE
+        if (now.tagNames != last.tagNames) byHand += QuickField.TAGS
+
+        val said = QuickAddParser.parse(text, quickContext.copy(categories = allCategories), now.kind.takeIf { QuickField.KIND in byHand })
+        val form = now.copy(
+            kind = said.kind,
+            amount = if (QuickField.AMOUNT in byHand) now.amount else said.amountPaise?.let(AmountInput::ofPaise) ?: base.amount,
+            walletId = if (QuickField.WALLET in byHand) now.walletId else said.walletId ?: base.walletId,
+            categoryId = if (QuickField.CATEGORY in byHand) now.categoryId else said.categoryId ?: base.categoryId.takeIf { said.kind == base.kind },
+            payee = if (QuickField.PAYEE in byHand) now.payee else said.payee.ifEmpty { base.payee },
+            tagNames = if (QuickField.TAGS in byHand) now.tagNames else said.tagNames.fold(base) { f, tag -> f.addTag(tag) }.tagNames,
+            errors = now.errors - Field.AMOUNT - Field.CATEGORY,
+        )
+        quickLast = form
+        _ui.update { it.copy(form = form, categories = if (form.kind == now.kind) it.categories else categoriesFor(form.kind)) }
+    }
 
     fun press(key: PadKey) = edit { it.press(key) }
 
