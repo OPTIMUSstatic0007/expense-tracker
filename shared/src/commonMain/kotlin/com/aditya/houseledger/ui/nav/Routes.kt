@@ -22,4 +22,5 @@ sealed interface Route {
     @Serializable data object BackupExport : Route
     @Serializable data class Restore(val source: String) : Route
     @Serializable data object Settings : Route
+    @Serializable data object Categories : Route
 }

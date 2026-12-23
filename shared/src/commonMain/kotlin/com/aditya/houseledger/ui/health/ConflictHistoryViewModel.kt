@@ -10,6 +10,7 @@ import com.aditya.houseledger.ui.detail.Names
 import com.aditya.houseledger.ui.detail.diffFields
 import com.aditya.houseledger.ui.detail.entryTitleOf
 import com.aditya.houseledger.ui.detail.formatWhen
+import com.aditya.houseledger.ui.detail.isComplete
 import com.aditya.houseledger.ui.detail.withFieldsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,11 +95,12 @@ class ConflictHistoryViewModel(
                 },
                 whenLabel = formatWhen(h.recordedAt, zone),
                 changes = changes,
-                canUse = alive && changes.isNotEmpty(),
+                canUse = alive && changes.isNotEmpty() && snapshot.isComplete(),
                 note = when {
                     current == null -> "This entry is no longer on this phone."
                     !alive -> "This entry is deleted. Bring it back from Recently deleted first."
                     changes.isEmpty() -> "The entry already has these values."
+                    !snapshot.isComplete() -> "This version has no category, so it can't be used as it is. Edit the entry instead."
                     else -> null
                 },
             )

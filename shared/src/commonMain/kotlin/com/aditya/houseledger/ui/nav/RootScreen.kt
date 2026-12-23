@@ -80,7 +80,6 @@ fun RootScreen(
             signedIn == null -> SignInScreen(onSignIn = actions.signIn, modifier = Modifier.safeDrawingPadding())
             current is StartPhase.OpenFailed -> RecoveryScreen(
                 uid = current.uid,
-                message = current.message,
                 listRestorePoints = actions.listRestorePoints,
                 onExport = { actions.exportRestorePoint(current.uid, it) },
                 onTryAgain = actions.retry,
@@ -96,7 +95,7 @@ fun RootScreen(
                 when {
                     s == null -> Opening()
                     s.finished && open != null -> AppNav(open, stores)
-                    else -> OnboardingScreen(setup = s, error = error, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
+                    else -> OnboardingScreen(setup = s, failed = error != null, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
                 }
             }
             else -> Opening()

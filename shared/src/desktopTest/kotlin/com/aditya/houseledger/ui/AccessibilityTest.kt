@@ -144,6 +144,11 @@ class AccessibilityTest : HealthHarness() {
         push("backup, first time", Route.BackupExport, "backup-confirm")
         push("restore from file", Route.Restore(RestoreSource.File.encoded()), "restore-pick")
         push("restore point", Route.Restore(RestoreSource.Point(point.id).encoded()), "restore-preview")
+        push("categories", Route.Categories, "category-row-Groceries")
+        onNodeWithTag("category-add").performClick()
+        waitForTag("category-name")
+        found += problems("new category")
+        onNodeWithTag("category-cancel").performClick()
         push("settings", Route.Settings, "sign-out")
         runBlocking {
             secrets.put(recoveryKeyName("uA"), "k".toCharArray())

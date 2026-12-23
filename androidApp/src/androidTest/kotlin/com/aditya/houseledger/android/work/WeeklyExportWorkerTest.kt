@@ -119,7 +119,7 @@ class WeeklyExportWorkerTest {
         val started = System.currentTimeMillis()
         assertEquals(ListenableWorker.Result.success(), worker(user).doWork())
         val (name, bytes) = files.saved.single()
-        assertTrue(name, Regex("""HouseLedger-\d{4}-\d{2}-\d{2}\.hlbackup""").matches(name))
+        assertTrue(name, Regex("""Gharly-\d{4}-\d{2}-\d{2}\.hlbackup""").matches(name))
         session.backupFiles.decode(bytes, "correct horse".toCharArray()) // the password survived Keystore
         assertTrue(BackupLog(session.db).lastOffPhoneExport()!! >= started)
         assertNull(WeeklyExport(session, platform).lastError())

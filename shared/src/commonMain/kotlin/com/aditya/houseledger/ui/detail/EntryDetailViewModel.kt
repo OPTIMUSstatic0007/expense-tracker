@@ -160,7 +160,7 @@ class EntryDetailViewModel(
                 whenLabel = formatWhen(rows[i].recordedAt, zone),
                 snapshot = snap,
                 changes = if (snap != null && after != null) diffFields(snap, after, names, zone) else emptyList(),
-                canUse = alive && snap != null && diffFields(snap, entry, names, zone).isNotEmpty(),
+                canUse = alive && snap != null && snap.isComplete() && diffFields(snap, entry, names, zone).isNotEmpty(),
             )
         }.asReversed()
 
@@ -192,6 +192,9 @@ class EntryDetailViewModel(
         const val UNKNOWN_COLOUR = 0xFF9E9E9EL
     }
 }
+
+/** False for an old copy without the category its type needs (an import clash can have one): it could not be saved. */
+internal fun EntryEntity.isComplete() = categoryId != null || (kind != EntryKind.EXPENSE && kind != EntryKind.INCOME)
 
 /** The fields "Use this version" brings back. Sync bookkeeping, tags and the id stay as they are now. */
 internal fun EntryEntity.withFieldsOf(old: EntryEntity) = copy(

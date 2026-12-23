@@ -2,6 +2,7 @@ package com.aditya.houseledger.ui.switching
 
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.entries.EntryDraft
+import com.aditya.houseledger.entries.writeTx
 import com.aditya.houseledger.money.formatInr
 import com.aditya.houseledger.money.parseRupeesToPaise
 import com.aditya.houseledger.session.AccountSession
@@ -52,7 +53,10 @@ class WalletAdjuster(private val session: AccountSession) {
     }
 
     /** Adds the adjustments and returns how many were added; wallets that already match get none. */
-    suspend fun adjust(actual: Map<String, Long>): Int = lock.withLock {
+    suspend fun adjust(actual: Map<String, Long>): Int = lock.withLock { session.db.writeTx { adjustNow(actual) } }
+
+    /** In one transaction: nothing (a sync, say) can change a balance between reading it and closing its difference. */
+    private suspend fun adjustNow(actual: Map<String, Long>): Int {
         var added = 0
         for (d in differences(actual)) {
             session.entries.add(
@@ -63,6 +67,6 @@ class WalletAdjuster(private val session: AccountSession) {
             )
             added++
         }
-        added
+        return added
     }
 }

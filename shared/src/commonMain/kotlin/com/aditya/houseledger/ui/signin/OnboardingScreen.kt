@@ -22,7 +22,7 @@ import com.aditya.houseledger.ui.APP_NAME
 @Composable
 fun OnboardingScreen(
     setup: SetupState,
-    error: String?,
+    failed: Boolean,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -31,10 +31,10 @@ fun OnboardingScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Text("Getting $APP_NAME ready", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-        Step("Setting up your household", done = setup.hasHousehold, working = error == null)
-        Step("Importing from the old app", done = setup.importSettled, working = error == null && setup.hasHousehold)
-        if (error != null) {
-            Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Step("Setting up your household", done = setup.hasHousehold, working = !failed)
+        Step("Importing from the old app", done = setup.importSettled, working = !failed && setup.hasHousehold)
+        if (failed) {
+            Text("Couldn't finish setting up. Check your connection and try again. Nothing was lost.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             Button(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
         }
     }

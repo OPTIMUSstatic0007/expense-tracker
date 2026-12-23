@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,7 +21,8 @@ import com.aditya.houseledger.ui.nav.Route
 /** The More tab. */
 @Composable
 fun MoreScreen(onOpen: (Route) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Item("Categories") { onOpen(Route.Categories) }
         Item("Data health") { onOpen(Route.DataHealth) }
         Item("Recently deleted") { onOpen(Route.RecentlyDeleted) }
         Item("Backup") { onOpen(Route.BackupExport) }

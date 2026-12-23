@@ -87,7 +87,7 @@ class InsightsScreenTest {
         ViewModelProvider.create(vmStore, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) =
-                InsightsViewModel(s, fixtureZone, beforeLoad) as T
+                InsightsViewModel(s, fixtureZone, beforeLoad, dayCheckMs = 50) as T
         })["insights${n++}", InsightsViewModel::class]
 
     private suspend fun InsightsViewModel.await(predicate: (InsightsUiState) -> Boolean): InsightsUiState =
@@ -166,6 +166,20 @@ class InsightsScreenTest {
         vm.awaitMonth("2026-12")
         vm.select("2027-01")
         assertEquals("2026-12", vm.state.value.month)
+    }
+
+    @Test fun aNewMonthIsShownWhenMidnightPasses(): Unit = runBlocking {
+        val (s, _) = seeded()
+        val vm = vm(s)
+        withTimeout(20_000) { vm.state.first { it.shown != null } }
+        clock.now = noonIst("2027-01-01")
+        val st = withTimeout(20_000) { vm.state.first { it.month == "2027-01" && it.shown != null } }
+        assertEquals("2027-01", st.currentMonth)
+        assertEquals(20_00L, st.shown!!.spentPaise)
+        // A month chosen by hand stays when the next one begins.
+        vm.select("2026-12")
+        clock.now = noonIst("2027-02-01")
+        assertEquals("2026-12", withTimeout(20_000) { vm.state.first { it.currentMonth == "2027-02" } }.month)
     }
 
     @Test fun anEntryChangeRefreshesTheMonthOnShow(): Unit = runBlocking {

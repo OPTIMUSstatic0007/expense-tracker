@@ -211,7 +211,7 @@ class SwitchingTest : HealthHarness() {
         scrollTo("switching-import-csv")
         onNodeWithTag("switching-import-csv").performClick()
         waitForTag("switching-message")
-        onNodeWithText("isn't a HouseLedger or old-app CSV export", substring = true).assertExists()
+        onNodeWithText("isn't a Gharly or old-app CSV export", substring = true).assertExists()
         assertEquals(0, runBlocking { s.db.entryDao().getAll().size })
     }
 

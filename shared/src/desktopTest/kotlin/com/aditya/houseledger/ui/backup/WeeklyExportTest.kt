@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 class WeeklyExportTest : HealthHarness() {
     private val files = FakeFileGateway()
     private val secrets = FakeSecretStore()
-    private val file = "Backups/HouseLedger-2026-12-10.hlbackup"
+    private val file = "Backups/Gharly-2026-12-10.hlbackup"
 
     private fun weekly(s: AccountSession) = WeeklyExport(s, fakePlatform(files, secrets), fixtureZone)
     private fun vm(s: AccountSession) = vm(BackupExportViewModel::class) { BackupExportViewModel(s, fakePlatform(files, secrets), fixtureZone) }

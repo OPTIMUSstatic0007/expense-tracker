@@ -150,8 +150,8 @@ class RootScreenTest {
         signedInWithOpenSession()
         lastError.value = "FirebaseException: offline"
         show()
-        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("FirebaseException: offline").fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText("FirebaseException: offline").assertIsDisplayed()
+        waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("Couldn't finish setting up", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, onAllNodesWithText("Firebase", substring = true).fetchSemanticsNodes().size)
         onNodeWithText("Retry").performClick()
         assertEquals(1, retries)
     }
@@ -292,6 +292,7 @@ class RootScreenTest {
         phase.value = StartPhase.OpenFailed("uA", "database disk image is malformed")
         show()
         onNodeWithText("Try again").assertIsDisplayed()
+        assertEquals(0, onAllNodesWithText("malformed", substring = true).fetchSemanticsNodes().size)
         waitUntil(timeoutMillis = 5_000L) { onAllNodesWithText("Export restore point").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Export restore point").performClick()
         assertEquals("p1", exported?.id)

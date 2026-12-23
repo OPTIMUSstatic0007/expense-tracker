@@ -71,7 +71,7 @@ class BackupExportTest : HealthHarness() {
         waitForTag("backup-done")
         assertEquals(clock.now, s.lastBackup())
         assertNotNull(runBlocking { s.db.syncStateDao().getByKey("backup.recoveryKeyShownAt") })
-        val bytes = files.saved.getValue("HouseLedger-2026-12-10.hlbackup")
+        val bytes = files.saved.getValue("Gharly-2026-12-10.hlbackup")
         // Either secret opens it, and it holds the ledger.
         assertEquals("milk", runBlocking { s.backupFiles.decode(bytes, "correct horse".toCharArray()) }.entries.single().note)
         assertEquals("milk", runBlocking { s.backupFiles.decode(bytes, key.toCharArray()) }.entries.single().note)

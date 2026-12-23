@@ -72,7 +72,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aditya.houseledger.data.EntryKind
+import com.aditya.houseledger.data.CategoryKind
 import com.aditya.houseledger.data.entities.CategoryEntity
+import com.aditya.houseledger.manage.CategoryDraft
+import com.aditya.houseledger.ui.manage.CategoryEditorDialog
 import com.aditya.houseledger.data.entities.WalletEntity
 import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.ui.theme.LocalHlColors
@@ -263,7 +266,18 @@ private fun AddEntryContent(
 
                     if (form.kind != EntryKind.TRANSFER) {
                         SectionHeader("Category", form.errors[Field.CATEGORY], "error-category")
-                        CategoryChips(ui.categories, form.categoryId, onPick = vm::setCategory)
+                        var adding by rememberSaveable { mutableStateOf(false) }
+                        CategoryChips(ui.categories, form.categoryId, onPick = vm::setCategory, onNew = { adding = true })
+                        if (adding) {
+                            CategoryEditorDialog(
+                                title = "New category",
+                                start = CategoryDraft(kind = if (form.kind == EntryKind.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE),
+                                onSave = { draft -> vm.addCategory(draft).also { if (it == null) adding = false } },
+                                onDismiss = { adding = false },
+                                ideas = true,
+                                taken = ui.categoryNames,
+                            )
+                        }
                     }
 
                     val fromLabel = when (form.kind) {
@@ -438,7 +452,7 @@ private fun SectionHeader(label: String, error: String?, errorTag: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryChips(categories: List<CategoryEntity>, selectedId: String?, onPick: (String?) -> Unit) {
+private fun CategoryChips(categories: List<CategoryEntity>, selectedId: String?, onPick: (String?) -> Unit, onNew: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val shown = when {
         expanded || categories.size <= VISIBLE_CATEGORIES -> categories
@@ -458,6 +472,7 @@ private fun CategoryChips(categories: List<CategoryEntity>, selectedId: String?,
         if (categories.size > VISIBLE_CATEGORIES) {
             ActionChip(if (expanded) "Show fewer" else "+ more", Modifier.testTag("category-more")) { expanded = !expanded }
         }
+        ActionChip("+ New", Modifier.testTag("category-new").semantics { contentDescription = "New category" }, onNew)
     }
 }
 

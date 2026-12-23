@@ -70,6 +70,8 @@ import com.aditya.houseledger.ui.backup.RestoreSource
 import com.aditya.houseledger.ui.backup.RestoreViewModel
 import com.aditya.houseledger.ui.switching.CompareViewModel
 import com.aditya.houseledger.ui.switching.SwitchingRoute
+import com.aditya.houseledger.ui.manage.CategoriesRoute
+import com.aditya.houseledger.ui.manage.CategoriesViewModel
 import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
@@ -239,6 +241,10 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
                 RestoreRoute(vm)
             }
         }
+        Route.Categories -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "categories") { CategoriesViewModel(session) }
+            CategoriesRoute(vm)
+        }
         Route.Settings -> {
             val host = LocalSettingsHost.current
             if (host == null) EmptyState("No settings here", "This device doesn't offer any settings.") else {
@@ -316,6 +322,7 @@ private fun titleOf(route: Route): String = when (route) {
     Route.BackupExport -> "Backup"
     Route.Switching -> "Switching from the old app"
     Route.Settings -> "Settings"
+    Route.Categories -> "Categories"
     Route.RecentlyDeleted -> "Recently deleted"
     Route.Search -> "Search"
     Route.ImportReport -> "Import report"

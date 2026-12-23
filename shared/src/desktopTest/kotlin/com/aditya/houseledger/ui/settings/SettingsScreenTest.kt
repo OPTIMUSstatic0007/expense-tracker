@@ -84,7 +84,7 @@ class SettingsScreenTest : HealthHarness() {
         onNodeWithTag("theme-dark").performClick()
         waitFor("dark to be selected") { runCatching { onNodeWithTag("theme-dark").assertIsSelected() }.isSuccess }
         assertEquals(ThemeMode.DARK, device.themeMode.value)
-        onNodeWithTag("settings-version").assertTextContains("HouseLedger 2.0.0 (7)")
+        onNodeWithTag("settings-version").assertTextContains("Gharly 2.0.0 (7)")
     }
 
     @Test fun signOutDialogSaysNothingIsDeleted() = runComposeUiTest {

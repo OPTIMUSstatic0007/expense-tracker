@@ -65,11 +65,11 @@ class RestoreTest : HealthHarness() {
         suspend fun facts() = Triple(s.db.entryDao().getAll(), s.db.entryDao().getAll().map { s.entries.historyOf(it.id).size }, s.points.list())
         val before = facts()
 
-        val newer = "This backup was made by a newer version of HouseLedger. Update the app first."
+        val newer = "This backup was made by a newer version of Gharly. Update the app first."
         val cases = listOf(
             Triple(good, "wrong password", "That password or recovery key doesn't open this backup"),
             Triple(good.copyOf(good.size - 40), "correct horse", "This file is damaged"),
-            Triple("hello, not a backup".encodeToByteArray(), "correct horse", "This isn't a HouseLedger backup"),
+            Triple("hello, not a backup".encodeToByteArray(), "correct horse", "This isn't a Gharly backup"),
             Triple(good.copyOf().also { it[4] = 2 }, "correct horse", newer),
             Triple(encoded(newerSchema), "correct horse", newer),
             Triple(encoded(elsewhere), "correct horse", "This backup belongs to another household. Sign in with the account that made it."),

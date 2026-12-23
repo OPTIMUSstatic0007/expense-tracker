@@ -38,7 +38,6 @@ import kotlin.time.Instant
 @Composable
 fun RecoveryScreen(
     uid: String,
-    message: String,
     listRestorePoints: suspend (String) -> List<RestorePoint>,
     onExport: (RestorePoint) -> Unit,
     onTryAgain: () -> Unit,
@@ -64,7 +63,6 @@ fun RecoveryScreen(
             "Nothing was changed or removed. Try again, or export a restore point to keep a safe copy of your data.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         Button(onClick = onTryAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
         Text("Restore points on this phone", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
         val shown = points

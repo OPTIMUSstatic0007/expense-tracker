@@ -16,7 +16,7 @@ suspend fun AccountSession.legacyImporter(zone: TimeZone = TimeZone.currentSyste
 
 /** Reads the old app's data from the cloud and imports it. The importer is built when the import runs. */
 fun AccountSession.legacyImportFlow(zone: TimeZone = TimeZone.currentSystemDefault()): LegacyImportFlow =
-    LegacyImportFlow(cloud, { kotlinx.coroutines.runBlocking { legacyImporter(zone) } }, db)
+    LegacyImportFlow(cloud, { legacyImporter(zone) }, db)
 
 /** CSV export and import for this account. */
 fun AccountSession.csvExporter(zone: TimeZone = TimeZone.currentSystemDefault()): CsvExporter = CsvExporter(db, zone)

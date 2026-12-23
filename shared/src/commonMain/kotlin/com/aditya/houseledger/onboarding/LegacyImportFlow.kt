@@ -22,7 +22,7 @@ const val LEGACY_CHECKED_KEY = "legacy.checkedEmpty"
  */
 class LegacyImportFlow(
     private val cloud: CloudStore,
-    private val importer: () -> LegacyImporter,
+    private val importer: suspend () -> LegacyImporter,
     private val db: HouseLedgerDatabase,
 ) {
     /** Null when the first import already happened or the user has no legacy transactions (then [LEGACY_CHECKED_KEY] is set). */

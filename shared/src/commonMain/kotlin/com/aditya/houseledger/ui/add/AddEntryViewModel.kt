@@ -10,8 +10,11 @@ import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.data.entities.TagEntity
 import com.aditya.houseledger.data.entities.WalletEntity
 import com.aditya.houseledger.entries.EntryDraft
+import com.aditya.houseledger.manage.CategoryDraft
+import com.aditya.houseledger.manage.CategoryRepository
 import com.aditya.houseledger.money.toOccurredDate
 import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.ui.manage.categoryWrite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +35,8 @@ data class AddEntryUi(
     val form: AddEntryState = AddEntryState(),
     /** Live categories for the current type, most used (last 90 days) first, then by sort order. */
     val categories: List<CategoryEntity> = emptyList(),
+    /** Every category name in use, hidden ones included, so a new one never repeats a name. */
+    val categoryNames: Set<String> = emptySet(),
     val wallets: List<WalletEntity> = emptyList(),
     val saving: Boolean = false,
     /** Latched once the entry is written; the sheet is on its way out and nothing may be saved again. */
@@ -64,6 +69,10 @@ class AddEntryViewModel(
     val ui: StateFlow<AddEntryUi> = _ui.asStateFlow()
 
     private var allCategories: List<CategoryEntity> = emptyList()
+
+    /** The category the edited entry already has: offered even if it was hidden or changed type since. */
+    private var ownCategory: CategoryEntity? = null
+    private var ownKind: EntryKind? = null
     private var initial: AddEntryState? = null
 
     /** True once anything was entered or changed; the sheet confirms before discarding. */
@@ -90,8 +99,8 @@ class AddEntryViewModel(
         val now = session.clock.nowMs()
         val since = LocalDate.parse(toOccurredDate(now, zone)).minus(DatePeriod(days = CATEGORY_USAGE_DAYS)).toString()
         val uses = session.db.ledgerDao().categoryUsage(since).associate { it.categoryId to it.uses }
-        allCategories = db.categoryDao().getAll()
-            .filter { !it.archived && it.sync.deletedAt == null }
+        val live = db.categoryDao().getAll().filter { it.sync.deletedAt == null }
+        allCategories = live.filter { !it.archived }
             .sortedWith(compareByDescending<CategoryEntity> { uses[it.id] ?: 0 }.thenBy { it.sortOrder }.thenBy { it.id })
         val wallets = db.walletDao().getAll()
             .filter { !it.archived && it.sync.deletedAt == null }
@@ -104,6 +113,8 @@ class AddEntryViewModel(
                 _ui.update { it.copy(loading = false, cannotEdit = true, wallets = wallets) }
                 return
             }
+            ownCategory = live.firstOrNull { it.id == e.categoryId }
+            ownKind = e.kind
             val tagNames = db.entryTagDao().getByEntry(editId).mapNotNull { db.tagDao().getById(it.tagId)?.name }
             form = AddEntryState(
                 kind = e.kind, amount = AmountInput.ofPaise(e.amountPaise), categoryId = e.categoryId,
@@ -116,10 +127,16 @@ class AddEntryViewModel(
             form = AddEntryState(walletId = walletId, occurredAt = now)
         }
         initial = form
-        _ui.update { it.copy(loading = false, form = form, wallets = wallets, categories = categoriesFor(form.kind)) }
+        _ui.update { it.copy(loading = false, form = form, wallets = wallets, categories = categoriesFor(form.kind), categoryNames = live.mapTo(mutableSetOf()) { c -> c.name }) }
     }
 
-    private fun categoriesFor(kind: EntryKind): List<CategoryEntity> = when (kind) {
+    private fun categoriesFor(kind: EntryKind): List<CategoryEntity> {
+        val fitting = fitting(kind)
+        val own = ownCategory?.takeIf { kind == ownKind && fitting.none { c -> c.id == it.id } } ?: return fitting
+        return fitting + own
+    }
+
+    private fun fitting(kind: EntryKind): List<CategoryEntity> = when (kind) {
         EntryKind.EXPENSE -> allCategories.filter { it.kind == CategoryKind.EXPENSE || it.kind == CategoryKind.BOTH }
         EntryKind.INCOME -> allCategories.filter { it.kind == CategoryKind.INCOME || it.kind == CategoryKind.BOTH }
         else -> emptyList()
@@ -133,6 +150,28 @@ class AddEntryViewModel(
     fun press(key: PadKey) = edit { it.press(key) }
 
     fun setKind(kind: EntryKind) = _ui.update { it.copy(form = it.form.withKind(kind), categories = categoriesFor(kind)) }
+
+    /**
+     * Adds a category and picks it for this entry when it fits the entry's type. Returns null when it worked, or the
+     * sentence to show. Runs to the end even if the sheet is recreated meanwhile.
+     */
+    suspend fun addCategory(draft: CategoryDraft): String? = viewModelScope.async {
+        categoryWrite {
+            val id = CategoryRepository(session).add(draft)
+            val row = session.db.categoryDao().getById(id) ?: error("The category was not saved")
+            // First in the list, so it is visible without opening "+ more".
+            allCategories = listOf(row) + allCategories
+            _ui.update {
+                val fits = categoriesFor(it.form.kind)
+                it.copy(
+                    categories = fits,
+                    categoryNames = it.categoryNames + row.name,
+                    form = if (fits.any { c -> c.id == id }) it.form.withCategory(id) else it.form,
+                )
+            }
+        }
+    }.await()
+
     fun setCategory(id: String?) = edit { it.withCategory(id) }
     fun setWallet(id: String) = edit { it.withWallet(id) }
     fun setToWallet(id: String?) = edit { it.withToWallet(id) }

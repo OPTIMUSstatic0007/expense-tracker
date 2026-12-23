@@ -217,7 +217,7 @@ class DataHealthScreenTest : HealthHarness() {
         onNodeWithTag("health-export-csv").performClick()
         waitFor("the CSV to be saved") { files.savedCsv.isNotEmpty() }
         val (name, text) = files.savedCsv.single()
-        assertEquals("HouseLedger-entries-2026-12-10.csv", name)
+        assertEquals("Gharly-entries-2026-12-10.csv", name)
         assertTrue("in range" in text)
         assertTrue("too old" !in text)
         waitForTag("health-message")

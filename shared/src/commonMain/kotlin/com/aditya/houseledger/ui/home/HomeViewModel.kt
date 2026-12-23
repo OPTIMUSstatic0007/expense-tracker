@@ -11,11 +11,14 @@ import com.aditya.houseledger.money.yearMonthOf
 import com.aditya.houseledger.session.AccountSession
 import com.aditya.houseledger.session.BackupLog
 import com.aditya.houseledger.sync.SyncStatus
+import com.aditya.houseledger.ui.DAY_CHECK_MS
 import com.aditya.houseledger.ui.backup.backupReminderDue
+import com.aditya.houseledger.ui.todayFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -59,6 +62,7 @@ class HomeViewModel(
     private val pageSize: Int = HOME_PAGE_SIZE,
     /** Test seam: runs at the start of every refresh. */
     private val beforeRefresh: suspend () -> Unit = {},
+    private val dayCheckMs: Long = DAY_CHECK_MS,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState(greetingName = firstName(session.user.displayName)))
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -79,7 +83,12 @@ class HomeViewModel(
                     }
                 }
             }
-            guarded { ledger.observeChanges().collect { guarded { refresh() } } }
+            guarded {
+                // A new backup hides its reminder, and midnight moves "Today" and the month, without any entry changing.
+                combine(
+                    ledger.observeChanges(), BackupLog(session.db).observeLastOffPhoneExport(), todayFlow(session.clock, zone, dayCheckMs),
+                ) { _, _, _ -> }.collect { guarded { refresh() } }
+            }
         }
     }
 

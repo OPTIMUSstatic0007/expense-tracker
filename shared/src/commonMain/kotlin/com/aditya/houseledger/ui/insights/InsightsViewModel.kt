@@ -9,6 +9,8 @@ import com.aditya.houseledger.money.monthRange
 import com.aditya.houseledger.money.toOccurredDate
 import com.aditya.houseledger.money.yearMonthOf
 import com.aditya.houseledger.session.AccountSession
+import com.aditya.houseledger.ui.DAY_CHECK_MS
+import com.aditya.houseledger.ui.todayFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -65,8 +68,9 @@ class InsightsViewModel(
     private val zone: TimeZone = TimeZone.currentSystemDefault(),
     /** Test seam: runs at the start of every load, before it reads the database. */
     private val beforeLoad: suspend (month: String) -> Unit = {},
+    private val dayCheckMs: Long = DAY_CHECK_MS,
 ) : ViewModel() {
-    private val currentMonth = yearMonthOf(toOccurredDate(session.clock.nowMs(), zone))
+    private var currentMonth = yearMonthOf(toOccurredDate(session.clock.nowMs(), zone))
     private val _state = MutableStateFlow(InsightsUiState(month = currentMonth, currentMonth = currentMonth, years = listOf(currentMonth.take(4).toInt())))
     val state: StateFlow<InsightsUiState> = _state.asStateFlow()
 
@@ -86,12 +90,21 @@ class InsightsViewModel(
                     }
                 }
             }
+            launch { todayFlow(session.clock, zone, dayCheckMs).drop(1).collect(::dayChanged) }
             guarded {
                 combine(selected, retries) { month, _ -> month }.collectLatest { month ->
                     ledger.observeChanges().collectLatest { guarded { load(month) } }
                 }
             }
         }
+    }
+
+    /** Midnight passed: the pace line counts one more day, and a new month can be shown (at once if the old one was on show). */
+    private fun dayChanged(today: String) {
+        val before = currentMonth
+        currentMonth = yearMonthOf(today)
+        _state.update { it.copy(currentMonth = currentMonth) }
+        if (currentMonth != before && selected.value == before) select(currentMonth) else retries.update { it + 1 }
     }
 
     /** Shows [month] ("YYYY-MM"). Months after the current one are ignored. */

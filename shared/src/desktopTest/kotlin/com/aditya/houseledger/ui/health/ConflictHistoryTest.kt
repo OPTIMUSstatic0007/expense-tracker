@@ -64,6 +64,18 @@ class ConflictHistoryTest : HealthHarness() {
         waitFor("the old app's amount") { runBlocking { s.db.entryDao().getById(id)!!.amountPaise } == 15_000L }
     }
 
+    @Test fun aVersionWithoutItsCategoryIsNotOffered() = runComposeUiTest {
+        val s = session()
+        val id = runBlocking { s.addExpense("tea") }
+        val local = runBlocking { s.db.entryDao().getById(id)!! }
+        runBlocking { s.entries.recordHistory(id, HistoryReason.IMPORT_CLASH, local.copy(amountPaise = 15_000, categoryId = null)) }
+        val h = runBlocking { s.entries.historyOf(id).single().historyId }
+        show(ConflictHistoryViewModel_(s))
+        waitForTag("conflict-$h")
+        onNodeWithTag("use-$h").assertIsNotEnabled()
+        onNodeWithText("This version has no category", substring = true).assertExists()
+    }
+
     @Test fun aDeletedEntryCannotTakeAVersion() = runComposeUiTest {
         val (s, id) = withRemoteOverwrite()
         runBlocking { s.entries.softDelete(id) }

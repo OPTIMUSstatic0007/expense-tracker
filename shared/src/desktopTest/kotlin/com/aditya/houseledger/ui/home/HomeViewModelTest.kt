@@ -51,7 +51,7 @@ class HomeViewModelTest {
         androidx.lifecycle.ViewModelProvider.create(store, object : androidx.lifecycle.ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) =
-                HomeViewModel(s, fixtureZone, beforeRefresh = beforeRefresh) as T
+                HomeViewModel(s, fixtureZone, beforeRefresh = beforeRefresh, dayCheckMs = 50) as T
         })["home${vmCount++}", HomeViewModel::class]
 
     private suspend fun HomeViewModel.loaded(): HomeUiState = withTimeout(20_000) { state.first { !it.loading } }
@@ -157,5 +157,27 @@ class HomeViewModelTest {
         s.addExpense(noonIst("2026-12-09") + 2000)
         val ok = withTimeout(20_000) { vm.state.first { it.error == null && it.sections.sumOf { x -> x.entries.size } == 3 } }
         assertEquals(null, ok.error)
+    }
+
+    @Test fun aBackupHidesItsReminderWithoutAnyEntryChanging() = runBlocking {
+        val s = session()
+        seedLedger(s.db, clock)
+        val vm = vm(s)
+        assertTrue(vm.loaded().showBackupReminder)
+        com.aditya.houseledger.session.BackupLog(s.db).recordOffPhoneExport(clock.now)
+        withTimeout(20_000) { vm.state.first { !it.showBackupReminder } }
+        Unit
+    }
+
+    @Test fun midnightMovesTodayAndTheMonth() = runBlocking {
+        val s = session()
+        seedLedger(s.db, clock)
+        val vm = vm(s)
+        assertEquals("Today", vm.loaded().sections.single { it.date == "2026-12-10" }.label)
+        clock.now = noonIst("2026-12-11")
+        withTimeout(20_000) { vm.state.first { st -> st.sections.single { it.date == "2026-12-10" }.label == "Yesterday" } }
+        clock.now = noonIst("2027-01-01")
+        withTimeout(20_000) { vm.state.first { it.monthSpentPaise == 20_00L } } // only the 2 January entry
+        Unit
     }
 }

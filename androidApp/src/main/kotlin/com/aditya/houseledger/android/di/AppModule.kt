@@ -37,7 +37,6 @@ import com.aditya.houseledger.session.SessionStarter
 import com.aditya.houseledger.sync.CloudStore
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
@@ -108,7 +107,7 @@ class SessionServices(private val cloud: CloudStore, private val clock: Clock) {
 
     fun importFlow(session: AccountSession) = LegacyImportFlow(cloud, {
         // Runs inside the import flow, after onboarding made the household.
-        val hid = runBlocking { session.db.householdDao().firstId() ?: error("no household yet") }
+        val hid = session.db.householdDao().firstId() ?: error("no household yet")
         importer(session, hid)
     }, session.db)
 }
