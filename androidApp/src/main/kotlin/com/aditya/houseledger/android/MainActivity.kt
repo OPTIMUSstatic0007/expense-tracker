@@ -15,10 +15,13 @@ import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.debug.DebugActions
 import com.aditya.houseledger.android.debug.DebugController
 import com.aditya.houseledger.android.debug.DebugScreen
+import com.aditya.houseledger.android.platform.AndroidFileGateway
 import com.aditya.houseledger.backup.points.RestorePoint
 import com.aditya.houseledger.backup.points.RestorePointFiles
+import com.aditya.houseledger.platform.BackupPlatform
 import com.aditya.houseledger.platform.DeviceSettings
 import com.aditya.houseledger.platform.Haptics
+import com.aditya.houseledger.platform.LocalBackupPlatform
 import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.platform.PlatformUi
 import com.aditya.houseledger.platform.ThemeMode
@@ -44,6 +47,8 @@ class MainActivity : ComponentActivity() {
     private val deviceSettings: DeviceSettings by inject()
     private val platform: PlatformUi by inject()
     private val haptics: Haptics by inject()
+    private val fileGateway: AndroidFileGateway by inject()
+    private val backupPlatform: BackupPlatform by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -55,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fileGateway.attach(this)
         val debugActions = DebugActions(
             signIn = { controller.signIn(this) },
             signOut = controller::signOut,
@@ -81,7 +87,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                CompositionLocalProvider(LocalHaptics provides haptics) {
+                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform) {
                     RootScreen(inputs, actions, debugContent = {
                         val state by controller.state.collectAsState()
                         LaunchedEffect(Unit) { controller.refreshCloudCount() }

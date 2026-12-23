@@ -1,6 +1,7 @@
 package com.aditya.houseledger.android.session
 
 import android.content.Context
+import com.aditya.houseledger.backup.file.JvmBackupFiles
 import com.aditya.houseledger.backup.points.RestorePointManager
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
@@ -25,6 +26,9 @@ class AndroidSessionOpener(
     private val ids: IdGenerator,
     private val cloud: CloudStore,
 ) {
+    private fun appVersion(): String =
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+
     suspend fun open(user: SignedInUser): AccountSession {
         val fileName = "houseledger-${user.uid}.db"
         val pointsDir = File(context.filesDir, "restore_points/${user.uid}")
@@ -45,6 +49,7 @@ class AndroidSessionOpener(
         )
         return AccountSession(
             user, db, entries, LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids, cloud,
+            backupFiles = JvmBackupFiles(db, points, clock, appVersion()),
         )
     }
 }

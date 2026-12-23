@@ -3,9 +3,11 @@ package com.aditya.houseledger.android.di
 import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
 import com.aditya.houseledger.android.cloud.FirestoreCloudStore
+import com.aditya.houseledger.android.platform.AndroidFileGateway
 import com.aditya.houseledger.android.platform.AndroidHaptics
 import com.aditya.houseledger.android.platform.AndroidPlatformUi
 import com.aditya.houseledger.android.platform.DataStoreDeviceSettings
+import com.aditya.houseledger.android.platform.KeystoreSecretStore
 import com.aditya.houseledger.android.session.AndroidSessionOpener
 import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
@@ -20,6 +22,7 @@ import com.aditya.houseledger.data.DatabaseFactory
 import com.aditya.houseledger.legacy.LegacyImporter
 import com.aditya.houseledger.onboarding.HouseholdOnboarding
 import com.aditya.houseledger.onboarding.LegacyImportFlow
+import com.aditya.houseledger.platform.BackupPlatform
 import com.aditya.houseledger.platform.DeviceSettings
 import com.aditya.houseledger.platform.Haptics
 import com.aditya.houseledger.platform.PlatformUi
@@ -66,6 +69,8 @@ val appModule = module {
     single<DeviceSettings> { DataStoreDeviceSettings(androidContext()) }
     single<PlatformUi> { AndroidPlatformUi(androidContext()) }
     single<Haptics> { AndroidHaptics(androidContext()) }
+    single { AndroidFileGateway(androidContext()) }
+    single { BackupPlatform(get<AndroidFileGateway>(), KeystoreSecretStore(androidContext())) }
 
     single { SyncScheduler(WorkManager.getInstance(androidContext())) }
     single { ForegroundSync(get(), get(), get()) }
