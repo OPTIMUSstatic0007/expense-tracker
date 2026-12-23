@@ -33,7 +33,10 @@ class FakeSecretStore : SecretStore {
     val values = mutableMapOf<String, String>()
     override suspend fun get(key: String) = values[key]?.toCharArray()
     override suspend fun put(key: String, value: CharArray) { values[key] = value.concatToString() }
-    override suspend fun remove(key: String) { values.remove(key) }
+    override suspend fun remove(key: String) {
+        kotlinx.coroutines.yield() // a cancelled caller stops here, as it does in the real store
+        values.remove(key)
+    }
 }
 
 fun fakePlatform(files: FakeFileGateway = FakeFileGateway(), secrets: FakeSecretStore = FakeSecretStore()) = BackupPlatform(files, secrets)

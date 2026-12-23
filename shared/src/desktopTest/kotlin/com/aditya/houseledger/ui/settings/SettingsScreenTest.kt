@@ -28,12 +28,11 @@ import com.aditya.houseledger.ui.backup.FakeSecretStore
 import com.aditya.houseledger.ui.health.HealthHarness
 import com.aditya.houseledger.ui.health.QuietPlatform
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -49,12 +48,16 @@ class SettingsScreenTest : HealthHarness() {
 
     private class FakeAuth(user: SignedInUser) : AuthGateway {
         override val user = MutableStateFlow<SignedInUser?>(user)
-        override suspend fun signOut() { user.value = null }
+        override suspend fun signOut() {
+            yield()
+            user.value = null
+        }
     }
 
     private val device = FakeSettings()
     private val secrets = FakeSecretStore()
     private lateinit var auth: FakeAuth
+    private var onDelete: () -> Unit = {}
     private var backups = 0
     private var health = 0
 
@@ -62,7 +65,7 @@ class SettingsScreenTest : HealthHarness() {
 
     private fun vm(s: AccountSession): SettingsViewModel {
         auth = FakeAuth(s.user)
-        val remover = AccountDataRemover(sessions, { uid -> listOf("", "-wal", "-shm").forEach { File(dir, "houseledger-$uid.db$it").delete() } }, clock)
+        val remover = AccountDataRemover(sessions, { uid -> onDelete(); listOf("", "-wal", "-shm").forEach { File(dir, "houseledger-$uid.db$it").delete() } }, clock)
         return vm(SettingsViewModel::class) { SettingsViewModel(s, SettingsHost(device, auth, remover, secrets, "2.0.0 (7)")) }
     }
 
@@ -145,10 +148,11 @@ class SettingsScreenTest : HealthHarness() {
         v.askRemoval()
         withTimeout(10_000) { v.state.first { it.removal != null && !it.busy } }
         v.setTyped("REMOVE")
-        val closer = launch(Dispatchers.Default) { sessions.current.first { it == null }; vmStore.clear() }
+        secrets.put(recoveryKeyName("uA"), "key".toCharArray())
+        onDelete = { vmStore.clear() } // the session is closed by now, so its screens are gone
         v.remove()
         withTimeout(20_000) { auth.user.first { it == null } }
-        closer.join()
+        assertTrue(secrets.values.isEmpty())
         assertTrue(!dbFile().exists())
         assertNull(sessions.current.value)
     }
