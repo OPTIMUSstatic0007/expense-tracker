@@ -1,19 +1,19 @@
 package com.aditya.houseledger.ui.detail
 
-import androidx.room.useWriterConnection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.room.useWriterConnection
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.data.HistoryReason
 import com.aditya.houseledger.data.entities.EntryEntity
@@ -25,9 +25,15 @@ import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -39,11 +45,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 private object Quiet : PlatformUi {
     override val reducedMotion = true
@@ -59,7 +60,7 @@ class EntryDetailTest {
     private val cloud = FakeCloudStore { clock.now }
     private val minute = 60_000L
 
-    @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
+    @Before fun mainDispatcher() = Dispatchers.setMain(ScreenThread)
 
     private val store = androidx.lifecycle.ViewModelStore()
     private val sessions = mutableListOf<AccountSession>()

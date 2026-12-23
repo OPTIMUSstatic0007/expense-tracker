@@ -4,8 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -27,11 +27,14 @@ import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.sync.SyncStatus
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
 import com.aditya.houseledger.ui.components.SyncDot
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -43,8 +46,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 private object ReducedMotionPlatform : PlatformUi {
     override val reducedMotion = true
@@ -59,7 +60,7 @@ class HomeScreenTest {
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val cloud = FakeCloudStore { clock.now }
 
-    @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
+    @Before fun mainDispatcher() = Dispatchers.setMain(ScreenThread)
 
     private val store = androidx.lifecycle.ViewModelStore()
     private val sessions = mutableListOf<AccountSession>()

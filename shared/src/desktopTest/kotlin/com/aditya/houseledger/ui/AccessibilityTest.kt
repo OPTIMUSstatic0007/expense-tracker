@@ -149,6 +149,23 @@ class AccessibilityTest : HealthHarness() {
         waitForTag("category-name")
         found += problems("new category")
         onNodeWithTag("category-cancel").performClick()
+        runBlocking { com.aditya.houseledger.budgets.BudgetRepository(s).set(s.db.categoryDao().getAll().first { it.name == "Rent" }.id, 10_000_00, "2026-12") }
+        runOnUiThread { stores.pushedRoutes.clear() }
+        waitForTag("tab-budgets")
+        onNodeWithTag("tab-budgets").performClick()
+        waitForTag("budget-Rent")
+        found += problems("budgets with one set")
+        onNodeWithTag("budget-Rent").performClick()
+        waitForTag("budget-remove")
+        found += problems("budget editor")
+        onNodeWithTag("budget-cancel").performClick()
+        waitFor("the budget editor to close") { !has("budget-cancel") }
+        push("recurring", Route.Recurring, "recurring-add")
+        waitForIdle()
+        onNodeWithTag("recurring-add").performClick()
+        waitForTag("recurring-amount")
+        found += problems("new recurring entry")
+        onNodeWithTag("recurring-cancel").performClick()
         push("wallets", Route.Wallets, "wallet-row-Cash")
         onNodeWithTag("wallet-order").performClick()
         waitForTag("move-up-Cash")

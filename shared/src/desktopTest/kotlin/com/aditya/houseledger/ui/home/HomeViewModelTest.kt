@@ -7,23 +7,24 @@ import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class HomeViewModelTest {
     @get:Rule
@@ -31,7 +32,7 @@ class HomeViewModelTest {
 
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val cloud = FakeCloudStore { clock.now }
-    @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
+    @Before fun mainDispatcher() = Dispatchers.setMain(ScreenThread)
 
     private val store = androidx.lifecycle.ViewModelStore()
     private val sessions = mutableListOf<AccountSession>()

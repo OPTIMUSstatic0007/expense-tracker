@@ -1,5 +1,9 @@
 package com.aditya.houseledger.ui.add
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.aditya.houseledger.data.CategoryKind
 import com.aditya.houseledger.data.EntryKind
 import com.aditya.houseledger.data.HistoryReason
@@ -12,8 +16,14 @@ import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
+import kotlin.reflect.KClass
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -21,20 +31,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.CreationExtras
-import kotlin.reflect.KClass
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class AddEntryViewModelTest {
     @get:Rule
@@ -43,7 +44,7 @@ class AddEntryViewModelTest {
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val cloud = FakeCloudStore { clock.now }
 
-    @Before fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
+    @Before fun mainDispatcher() = Dispatchers.setMain(ScreenThread)
 
     private val store = ViewModelStore()
     private val sessions = mutableListOf<AccountSession>()

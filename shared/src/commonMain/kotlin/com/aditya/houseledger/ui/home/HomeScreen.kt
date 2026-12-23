@@ -64,6 +64,7 @@ import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.ledger.DayTotal
 import com.aditya.houseledger.ledger.WalletBalance
 import com.aditya.houseledger.money.formatInr
+import com.aditya.houseledger.ui.budgets.BudgetBar
 import com.aditya.houseledger.platform.LocalHaptics
 import com.aditya.houseledger.ui.components.AnimatedBalance
 import com.aditya.houseledger.ui.components.Glyphs
@@ -142,7 +143,7 @@ fun HomeScreen(
             item(key = "header") { HomeHeader(state, onOpenDataHealth, onOpenSearch) }
             item(key = "balance") { BalanceCard(state) }
             if (state.wallets.isNotEmpty()) item(key = "wallets") { WalletRow(state.wallets) }
-            state.topBudget?.let { budget -> item(key = "budget") { BudgetBar(budget) } }
+            state.topBudget?.let { budget -> item(key = "budget") { BudgetBar(budget, Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("budget-bar")) } }
             if (state.showBackupReminder) item(key = "reminder") { BackupBanner(state.backupAgeDays, onBackUpNow) }
             state.error?.let { message -> item(key = "error") { InlineError(message) } }
 
@@ -222,31 +223,6 @@ private val CARD_TEXT_SOFT = androidx.compose.ui.graphics.Color(0xFFE6E8F5)
 private fun WalletRow(wallets: List<WalletBalance>) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(wallets, key = { it.walletId }) { WalletChip(it.name, it.balancePaise) }
-    }
-}
-
-@Composable
-private fun BudgetBar(budget: BudgetProgress) {
-    val colours = LocalHlColors.current
-    val over = budget.limitPaise in 1..budget.spentPaise
-    val target = if (budget.limitPaise <= 0) 0f else (budget.spentPaise.toFloat() / budget.limitPaise.toFloat()).coerceIn(0f, 1f)
-    val motion = LocalMotion.current
-    val fill = remember { Animatable(if (motion.reduced) target else 0f) }
-    LaunchedEffect(target, motion.reduced) {
-        if (motion.reduced) fill.snapTo(target) else fill.animateTo(target, tween(600, easing = FastOutSlowInEasing))
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("budget-bar")) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(budget.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                "${formatInr(budget.spentPaise)} of ${formatInr(budget.limitPaise)}",
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(colours.budgetTrack)) {
-            Box(Modifier.fillMaxWidth(fill.value).height(8.dp).background(if (over) colours.expense else colours.budgetFill))
-        }
     }
 }
 

@@ -21,16 +21,17 @@ import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.noonIst
+import java.nio.file.Files
+import kotlin.reflect.KClass
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import java.nio.file.Files
-import kotlin.reflect.KClass
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 
 object QuietPlatform : PlatformUi {
     override val reducedMotion = true
@@ -64,7 +65,7 @@ open class HealthHarness {
     val vmStore = ViewModelStore()
     private var n = 0
 
-    @BeforeTest fun mainDispatcher() = Dispatchers.setMain(Dispatchers.Default)
+    @BeforeTest fun mainDispatcher() = Dispatchers.setMain(ScreenThread)
 
     @AfterTest fun tearDownHarness() {
         vmStore.clear()

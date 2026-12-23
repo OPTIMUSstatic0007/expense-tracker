@@ -29,6 +29,8 @@ import com.aditya.houseledger.ui.nav.RootActions
 import com.aditya.houseledger.ui.nav.RootScreen
 import com.aditya.houseledger.ui.nav.rootInputs
 import com.aditya.houseledger.ui.settings.LocalSettingsHost
+import com.aditya.houseledger.android.platform.AndroidNotifier
+import com.aditya.houseledger.platform.LocalNotifier
 import com.aditya.houseledger.ui.settings.SettingsHost
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private val fileGateway: AndroidFileGateway by inject()
     private val backupPlatform: BackupPlatform by inject()
     private val settingsHost: SettingsHost by inject()
+    private val notifier: AndroidNotifier by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -59,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fileGateway.attach(this)
+        notifier.attach(this)
         val actions = RootActions(
             signIn = {
                 lifecycleScope.launch {
@@ -75,7 +79,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost) {
+                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost, LocalNotifier provides notifier) {
                     RootScreen(inputs, actions)
                 }
             }

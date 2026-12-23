@@ -5,20 +5,21 @@ package com.aditya.houseledger.ui.search
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -38,12 +39,20 @@ import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.Ids
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.fixtureZone
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
 import com.aditya.houseledger.ui.nav.AppNav
 import com.aditya.houseledger.ui.nav.SessionStores
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import java.nio.file.Files
+import java.util.Collections
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -52,13 +61,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
-import java.nio.file.Files
-import java.util.Collections
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 private class SearchHost : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
@@ -88,7 +90,7 @@ class SearchTest {
     private val lifecycle = SearchLifecycle()
     private val vmStore = ViewModelStore()
 
-    @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Default)
+    @BeforeTest fun main() = Dispatchers.setMain(ScreenThread)
 
     @AfterTest fun tearDown() {
         vmStore.clear()
@@ -297,6 +299,8 @@ private fun ComposeUiTest.waitForTag(tag: String) = waitFor("a node tagged \"$ta
 
     private fun ComposeUiTest.openSearch() {
         waitForTag("open-search")
+        // The members' initials load beside the button and push it left; a tap while it moves is lost.
+        waitFor("the member's initial") { onAllNodesWithContentDescription("Aditya").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("open-search").performClick()
         waitForTag("search-field")
     }

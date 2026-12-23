@@ -1,5 +1,11 @@
 package com.aditya.houseledger.android
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.CancellationException
+import com.aditya.houseledger.session.SessionManager
+import com.aditya.houseledger.platform.Notifier
+import com.aditya.houseledger.budgets.BudgetWatcher
 import android.app.Application
 import android.util.Log
 import androidx.work.Configuration
@@ -12,6 +18,7 @@ import com.aditya.houseledger.android.sync.ForegroundSync
 import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.android.work.WeeklyExportWorker
+import com.aditya.houseledger.android.work.RecurringWorker
 import com.aditya.houseledger.session.SessionStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +52,25 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             Log.e(DailyMaintenanceWorker.TAG, "Session start failed", e)
         }
         startSyncTriggers()
+        try {
+            appScope.launch {
+                // Also while the app is in the background: a sync there can use up a budget.
+                get<SessionManager>().current.collectLatest { session ->
+                    if (session != null) {
+                        try {
+                            BudgetWatcher(session, get<Notifier>()).watch()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(DailyMaintenanceWorker.TAG, "Budget checks stopped", e)
+                        }
+                    }
+                }
+            }
+            RecurringWorker.schedule(WorkManager.getInstance(this))
+        } catch (e: Throwable) {
+            Log.e(DailyMaintenanceWorker.TAG, "Could not schedule recurring entries", e)
+        }
     }
 
     /**

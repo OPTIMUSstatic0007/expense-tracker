@@ -73,6 +73,9 @@ import com.aditya.houseledger.ui.switching.SwitchingRoute
 import com.aditya.houseledger.ui.manage.CategoriesRoute
 import com.aditya.houseledger.ui.manage.CategoriesViewModel
 import com.aditya.houseledger.ui.manage.TagsRoute
+import com.aditya.houseledger.platform.LocalNotifier
+import com.aditya.houseledger.ui.recurring.RecurringRoute
+import com.aditya.houseledger.ui.recurring.RecurringViewModel
 import com.aditya.houseledger.ui.manage.TagsViewModel
 import com.aditya.houseledger.ui.manage.WalletsRoute
 import com.aditya.houseledger.ui.manage.WalletsViewModel
@@ -81,7 +84,8 @@ import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
 import com.aditya.houseledger.ui.insights.InsightsTab
-import com.aditya.houseledger.ui.settings.BudgetsPlaceholder
+import com.aditya.houseledger.ui.budgets.BudgetsRoute
+import com.aditya.houseledger.ui.budgets.BudgetsViewModel
 import com.aditya.houseledger.ui.settings.LocalSettingsHost
 import com.aditya.houseledger.ui.settings.MoreScreen
 import com.aditya.houseledger.ui.settings.SettingsRoute
@@ -250,6 +254,11 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "categories") { CategoriesViewModel(session) }
             CategoriesRoute(vm)
         }
+        Route.Recurring -> {
+            val notifier = LocalNotifier.current
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "recurring") { RecurringViewModel(session, notifier) }
+            RecurringRoute(vm)
+        }
         Route.Wallets -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "wallets") { WalletsViewModel(session) }
             WalletsRoute(vm)
@@ -315,7 +324,10 @@ private fun TabContent(
             when (tab) {
                 Tab.Home -> Unit
                 Tab.Insights -> InsightsTab(session)
-                Tab.Budgets -> BudgetsPlaceholder()
+                Tab.Budgets -> {
+                    val notifier = LocalNotifier.current
+                    BudgetsRoute(viewModel(key = "budgets") { BudgetsViewModel(session, notifier) })
+                }
                 Tab.More -> MoreScreen(onOpen = onOpen)
             }
         }
@@ -344,6 +356,7 @@ private fun titleOf(route: Route): String = when (route) {
     Route.Categories -> "Categories"
     Route.Wallets -> "Wallets"
     Route.Tags -> "Tags"
+    Route.Recurring -> "Recurring entries"
     is Route.TagEntries -> "Search"
     Route.RecentlyDeleted -> "Recently deleted"
     Route.Search -> "Search"

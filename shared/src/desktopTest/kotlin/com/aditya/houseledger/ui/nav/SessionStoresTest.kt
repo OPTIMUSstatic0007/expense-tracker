@@ -16,14 +16,11 @@ import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.session.testSessionManager
 import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
+import com.aditya.houseledger.testing.ScreenThread
 import com.aditya.houseledger.testing.noonIst
 import com.aditya.houseledger.testing.seedLedger
 import com.aditya.houseledger.ui.home.HomeViewModel
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -32,6 +29,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 
 private class Host : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
@@ -58,7 +59,7 @@ class SessionStoresTest {
     private val clock = FixedClock(noonIst("2026-12-10"))
     private val sessions = testSessionManager(dir, clock, FakeCloudStore { clock.now })
 
-    @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Default)
+    @BeforeTest fun main() = Dispatchers.setMain(ScreenThread)
 
     private val hosts = mutableListOf<Host>()
     private fun newHost() = Host().also { hosts += it }

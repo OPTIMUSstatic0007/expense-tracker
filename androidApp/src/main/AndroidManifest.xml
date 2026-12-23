@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Expedited sync work runs as a data-sync foreground service on API 26-30. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -37,6 +38,8 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <receiver android:name=".work.RecurringActionReceiver" android:exported="false" />
 
         <activity
             android:name=".MainActivity"

@@ -2,6 +2,8 @@ package com.aditya.houseledger.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aditya.houseledger.budgets.BudgetProgress
+import com.aditya.houseledger.budgets.BudgetRepository
 import com.aditya.houseledger.data.entities.EntryEntity
 import com.aditya.houseledger.data.entities.MemberEntity
 import com.aditya.houseledger.ledger.DayTotal
@@ -25,9 +27,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 
-/** Minimal shape until Plan 4 builds budgets; [HomeUiState.topBudget] is always null in this plan. */
-data class BudgetProgress(val name: String, val spentPaise: Long, val limitPaise: Long)
-
 data class HomeUiState(
     val loading: Boolean = true,
     val greetingName: String = "",
@@ -37,6 +36,7 @@ data class HomeUiState(
     val monthSpentPaise: Long = 0,
     val monthAddedPaise: Long = 0,
     val wallets: List<WalletBalance> = emptyList(),
+    /** The fullest budget of this month; null when none is set. */
     val topBudget: BudgetProgress? = null,
     val sections: List<DaySection> = emptyList(),
     val canLoadMore: Boolean = false,
@@ -72,6 +72,7 @@ class HomeViewModel(
     private var exhausted = false
 
     private val ledger get() = session.ledger
+    private val budgets = BudgetRepository(session)
     init {
         viewModelScope.launch {
             launch { guarded { session.syncStatus.collect { s -> _state.update { it.copy(syncStatus = s) } } } }
@@ -87,7 +88,8 @@ class HomeViewModel(
                 // A new backup hides its reminder, and midnight moves "Today" and the month, without any entry changing.
                 combine(
                     ledger.observeChanges(), BackupLog(session.db).observeLastOffPhoneExport(), todayFlow(session.clock, zone, dayCheckMs),
-                ) { _, _, _ -> }.collect { guarded { refresh() } }
+                    session.db.budgetDao().observeAll(), // not budgets.observeChanges(): it repeats the ledger, and Home would load twice
+                ) { _, _, _, _ -> }.collect { guarded { refresh() } }
             }
         }
     }
@@ -145,6 +147,7 @@ class HomeViewModel(
         val reminder = backupReminderDue(lastBackup, now)
         val balance = ledger.totalBalance()
         val wallets = ledger.walletBalances()
+        val topBudget = budgets.topBudget(yearMonthOf(today))
         _state.update {
             it.copy(
                 loading = false,
@@ -152,6 +155,7 @@ class HomeViewModel(
                 monthSpentPaise = month.spentPaise,
                 monthAddedPaise = month.addedPaise,
                 wallets = wallets,
+                topBudget = topBudget,
                 sections = groupByDay(loaded, totals, today),
                 canLoadMore = !exhausted,
                 showBackupReminder = reminder,

@@ -25,6 +25,7 @@ sealed interface Route {
     @Serializable data object Categories : Route
     @Serializable data object Wallets : Route
     @Serializable data object Tags : Route
+    @Serializable data object Recurring : Route
     /** Search, already narrowed to one tag. */
     @Serializable data class TagEntries(val tagId: String) : Route
 }

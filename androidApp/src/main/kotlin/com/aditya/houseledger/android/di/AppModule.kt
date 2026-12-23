@@ -15,6 +15,9 @@ import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.android.work.SyncWorker
 import com.aditya.houseledger.android.work.WeeklyExportWorker
+import com.aditya.houseledger.android.work.RecurringWorker
+import com.aditya.houseledger.android.platform.AndroidNotifier
+import com.aditya.houseledger.platform.Notifier
 import androidx.work.WorkManager
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
@@ -74,12 +77,15 @@ val appModule = module {
     single { AndroidFileGateway(androidContext()) }
     single { BackupPlatform(get<AndroidFileGateway>(), KeystoreSecretStore(androidContext())) }
 
+    single { AndroidNotifier(androidContext()) }
+    single<Notifier> { get<AndroidNotifier>() }
     single { SyncScheduler(WorkManager.getInstance(androidContext())) }
     single { ForegroundSync(get(), get(), get()) }
 
     workerOf(::DailyMaintenanceWorker)
     workerOf(::SyncWorker)
     workerOf(::WeeklyExportWorker)
+    workerOf(::RecurringWorker)
 
     single {
         val context = androidContext()
