@@ -56,10 +56,17 @@ import com.aditya.houseledger.ui.health.DataHealthRoute
 import com.aditya.houseledger.ui.health.DataHealthViewModel
 import com.aditya.houseledger.ui.health.ImportReportRoute
 import com.aditya.houseledger.ui.health.ImportReportViewModel
+import com.aditya.houseledger.ui.health.HealthFileActions
 import com.aditya.houseledger.ui.health.LocalHealthFileActions
+import com.aditya.houseledger.ui.health.PickerHealthFileActions
+import com.aditya.houseledger.platform.LocalBackupPlatform
+import com.aditya.houseledger.ui.backup.BackupExportRoute
+import com.aditya.houseledger.ui.backup.BackupExportViewModel
+import com.aditya.houseledger.ui.backup.RestoreRoute
+import com.aditya.houseledger.ui.backup.RestoreSource
+import com.aditya.houseledger.ui.backup.RestoreViewModel
 import com.aditya.houseledger.ui.switching.CompareViewModel
 import com.aditya.houseledger.ui.switching.SwitchingRoute
-import androidx.compose.runtime.rememberUpdatedState
 import com.aditya.houseledger.ui.search.SearchRoute
 import com.aditya.houseledger.ui.search.SearchViewModel
 import com.aditya.houseledger.ui.components.ScreenTitle
@@ -182,7 +189,7 @@ private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.Ent
 
 @Composable
 private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit, onOpen: (Route) -> Unit) {
-    DisposableEffect(stores) { onDispose { stores.releasePushedIfIdle() } }
+    DisposableEffect(stores) { onDispose { stores.releasePushedIfIdle(); stores.releaseLeftFlows() } }
     when (route) {
         is Route.EntryDetail -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "entry-${route.id}") { EntryDetailViewModel(session, route.id) }
@@ -197,7 +204,7 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             SearchRoute(vm, onOpenEntry = { onOpen(Route.EntryDetail(it)) })
         }
         Route.DataHealth -> {
-            val files by rememberUpdatedState(LocalHealthFileActions.current)
+            val files = healthFiles(stores)
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "data-health") { DataHealthViewModel(session, files = { files }) }
             DataHealthRoute(
                 vm, files,
@@ -214,13 +221,41 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             ConflictHistoryRoute(vm)
         }
         Route.Switching -> {
-            val files by rememberUpdatedState(LocalHealthFileActions.current)
+            val files = healthFiles(stores)
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "switching") { CompareViewModel(session, files = { files }) }
             SwitchingRoute(vm, files)
+        }
+        Route.BackupExport -> {
+            val platform = LocalBackupPlatform.current
+            if (platform == null) NoPicker() else {
+                val vm = viewModel(viewModelStoreOwner = stores.flowOwner(route), key = "backup-export") { BackupExportViewModel(session, platform) }
+                BackupExportRoute(vm, onRestore = { onOpen(Route.Restore(RestoreSource.File.encoded())) })
+            }
+        }
+        is Route.Restore -> {
+            val platform = LocalBackupPlatform.current
+            val source = RestoreSource.decode(route.source)
+            if (platform == null && source is RestoreSource.File) NoPicker() else {
+                val vm = viewModel(viewModelStoreOwner = stores.flowOwner(route), key = "restore") { RestoreViewModel(session, source, platform?.files) }
+                RestoreRoute(vm)
+            }
         }
         else -> EmptyState("Not built yet", "This screen arrives in a later step.")
     }
 }
+
+/**
+ * What Data health and Switching use for files. It holds only the host's picker and the session's own stack, both of which
+ * outlive a rotation, so a view model may keep it.
+ */
+@Composable
+private fun healthFiles(stores: SessionStores): HealthFileActions {
+    val platform = LocalBackupPlatform.current ?: return LocalHealthFileActions.current
+    return remember(platform, stores) { PickerHealthFileActions(platform.files) { stores.pushedRoutes.add(it) } }
+}
+
+@Composable
+private fun NoPicker() = EmptyState("No file picker", "This device can't open or save files from the app.")
 
 @Composable
 private fun TabContent(

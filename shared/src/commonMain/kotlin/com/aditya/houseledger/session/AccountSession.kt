@@ -1,5 +1,7 @@
 package com.aditya.houseledger.session
 
+import com.aditya.houseledger.backup.file.BackupFiles
+import com.aditya.houseledger.backup.file.NoBackupFiles
 import com.aditya.houseledger.backup.points.RestorePoints
 import com.aditya.houseledger.core.Clock
 import com.aditya.houseledger.core.IdGenerator
@@ -36,6 +38,8 @@ class AccountSession(
     val ids: IdGenerator,
     val cloud: CloudStore,
     private val closeWaitMs: Long = 10_000,
+    /** Makes and opens this account's backup files. */
+    val backupFiles: BackupFiles = NoBackupFiles,
 ) : AutoCloseable {
     /** Syncs only a household that onboarding has registered in the cloud; until then every run fails fast. */
     val engine = SyncEngine(db, cloud, entries, clock) {

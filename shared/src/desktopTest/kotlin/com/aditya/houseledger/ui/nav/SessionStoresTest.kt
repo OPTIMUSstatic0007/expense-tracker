@@ -76,6 +76,19 @@ class SessionStoresTest {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras) = Probe() as T
         })["probe", Probe::class]
 
+    @Test fun aFlowEndsWhenItsOwnScreenIsLeftEvenWithScreensBelowIt() {
+        val stores = SessionStores()
+        val restore = Route.Restore("file")
+        stores.pushedRoutes.add(Route.DataHealth); stores.pushedRoutes.add(restore)
+        val first = probe(stores.flowOwner(restore))
+        stores.releaseLeftFlows() // a rotation: still on the stack
+        assertSame(first, probe(stores.flowOwner(restore)))
+        stores.pushedRoutes.removeAt(1)
+        stores.releaseLeftFlows()
+        assertTrue(first.cleared)
+        assertNotSame(first, probe(stores.flowOwner(restore)))
+    }
+
     @Test fun sheetOwnerIsFreshAfterReleaseAndClearedWithTheSession() {
         val stores = SessionStores()
         val first = probe(stores.sheetOwner())

@@ -43,6 +43,8 @@ data class RestoreResult(
     val unchanged: Int,
     val softDeleted: Int,
     val beforeRestorePointId: String,
+    /** False when the safety copy taken just before this restore failed its integrity check. */
+    val beforeRestorePointHealthy: Boolean = true,
 )
 
 /**
@@ -89,7 +91,7 @@ class RestoreEngine(
 
         val now = clock.nowMs()
         val counts = db.writeTx { applyAll(snapshot, mode, now) }
-        return counts.copy(beforeRestorePointId = point.id)
+        return counts.copy(beforeRestorePointId = point.id, beforeRestorePointHealthy = point.healthy)
     }
 
     private suspend fun applyAll(snapshot: BackupSnapshot, mode: RestoreMode, now: Long): RestoreResult {

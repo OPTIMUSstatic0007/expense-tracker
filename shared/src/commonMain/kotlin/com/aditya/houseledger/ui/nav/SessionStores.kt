@@ -88,9 +88,26 @@ class SessionStores : ViewModel() {
         if (pushedRoutes.isEmpty()) releasePushed()
     }
 
+    private val flows = mutableMapOf<Route, ViewModelStoreOwner>()
+
+    /**
+     * The owner of a one-off flow (backup export, restore) that holds a password or a whole backup in memory. Unlike
+     * [pushedOwner] it ends as soon as [route] itself is left, so the next visit starts afresh; a rotation keeps it.
+     */
+    fun flowOwner(route: Route): ViewModelStoreOwner = flows.getOrPut(route) {
+        val s = ViewModelStore()
+        object : ViewModelStoreOwner { override val viewModelStore = s }
+    }
+
+    /** Ends the flows whose route is no longer on the stack. Called when a pushed screen leaves the composition. */
+    fun releaseLeftFlows() {
+        flows.keys.filter { it !in pushedRoutes }.forEach { flows.remove(it)?.viewModelStore?.clear() }
+    }
+
     /** Stops every screen view model of the current account. */
     fun clear() {
         pushedRoutes.clear()
+        releaseLeftFlows()
         releaseSheet()
         releasePushed()
         store?.clear()

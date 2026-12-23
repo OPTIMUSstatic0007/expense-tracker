@@ -50,7 +50,7 @@ sealed class BackupError(message: String) : Exception(message) {
  */
 object BackupCodec {
     private const val FORMAT_VERSION = 1
-    private const val DEFAULT_ITERATIONS = 310_000
+    internal const val DEFAULT_ITERATIONS = 310_000
     private const val KDF = "PBKDF2-HMAC-SHA256"
     private const val SALT_LEN = 16
     private const val IV_LEN = 12
@@ -112,7 +112,9 @@ object BackupCodec {
         tamper: (MutableMap<String, ByteArray>) -> Unit,
     ): ByteArray {
         require(iterations > 0) { "iterations must be positive" }
-        val recoveryChars = RecoveryKey.normalize(recoveryKey).toCharArray()
+        val normalizedKey = RecoveryKey.normalize(recoveryKey)
+        require(RecoveryKey.isValid(normalizedKey)) { "not a recovery key" }
+        val recoveryChars = normalizedKey.toCharArray()
         val dataKey = ByteArray(KEY_LEN).also { random.nextBytes(it) }
         try {
             val files = linkedMapOf<String, ByteArray>()

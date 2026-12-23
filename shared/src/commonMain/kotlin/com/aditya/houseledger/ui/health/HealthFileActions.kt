@@ -1,6 +1,9 @@
 package com.aditya.houseledger.ui.health
 
 import androidx.compose.runtime.compositionLocalOf
+import com.aditya.houseledger.platform.FileGateway
+import com.aditya.houseledger.ui.backup.RestoreSource
+import com.aditya.houseledger.ui.nav.Route
 
 /** What Data health and Switching need from the file picker and the backup screens. The platform binds them later. */
 enum class HealthFileAction { EXPORT_BACKUP, RESTORE_FROM_FILE, RESTORE_POINT, EXPORT_CSV, IMPORT_CSV }
@@ -39,6 +42,25 @@ object UnboundHealthFileActions : HealthFileActions {
     override fun restorePoint(pointId: String) = Unit
     override suspend fun saveCsv(fileName: String, text: String): Boolean = false
     override suspend fun pickCsv(): String? = null
+}
+
+/** The working actions: the picker is [gateway], and the backup flows are screens opened through [open]. */
+class PickerHealthFileActions(private val gateway: FileGateway, private val open: (Route) -> Unit) : HealthFileActions {
+    override fun unavailableReason(action: HealthFileAction): String? = null
+    override fun exportBackup() = open(Route.BackupExport)
+    override fun restoreFromFile() = open(Route.Restore(RestoreSource.File.encoded()))
+    override fun restorePoint(pointId: String) = open(Route.Restore(RestoreSource.Point(pointId).encoded()))
+
+    override suspend fun saveCsv(fileName: String, text: String): Boolean {
+        val target = gateway.createDocument(fileName, "text/csv") ?: return false
+        gateway.write(target, text.encodeToByteArray())
+        return true
+    }
+
+    // Some file apps report a CSV as a spreadsheet or as plain bytes; the importer checks the content anyway.
+    override suspend fun pickCsv(): String? =
+        gateway.openDocument(listOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+            ?.let { gateway.read(it).decodeToString() }
 }
 
 /** Provided by the app's host; defaults to [UnboundHealthFileActions]. */

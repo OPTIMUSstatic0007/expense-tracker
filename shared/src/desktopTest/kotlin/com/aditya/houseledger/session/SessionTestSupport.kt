@@ -14,6 +14,7 @@ import com.aditya.houseledger.sync.FakeCloudStore
 import com.aditya.houseledger.testing.FixedClock
 import com.aditya.houseledger.testing.SeqIds
 import com.aditya.houseledger.testing.fixtureZone
+import com.aditya.houseledger.backup.file.JvmBackupFiles
 import java.io.File
 
 /** File-backed sessions in [dir], shared by the sign-out and data-removal tests. */
@@ -27,6 +28,7 @@ internal fun testSessionManager(dir: File, clock: FixedClock, cloud: FakeCloudSt
             user, db,
             EntryRepository(db, clock, ids, user, { db.householdDao().firstId() ?: error("no household yet") }, fixtureZone),
             LedgerRepository(db), points, HouseholdBootstrap(db, clock, ids), clock, ids, cloud, closeWaitMs,
+            JvmBackupFiles(db, points, clock, "test", iterations = 1_000),
         )
     }
 }
