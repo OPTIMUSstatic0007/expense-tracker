@@ -8,6 +8,8 @@ import android.view.WindowManager
 import com.aditya.houseledger.android.platform.AndroidBiometricGate
 import com.aditya.houseledger.lock.LockState
 import com.aditya.houseledger.platform.ExternalActions
+import com.aditya.houseledger.platform.LocalTextSharer
+import com.aditya.houseledger.platform.TextSharer
 import kotlinx.coroutines.flow.catch
 import android.net.Uri
 import android.os.Bundle
@@ -93,10 +95,13 @@ class MainActivity : ComponentActivity() {
             unlock = { if (gate.authenticate("Unlock $APP_NAME")) lock.onUnlocked() },
         )
         val inputs = rootInputs(auth, sessions, starter, lock.locked, external)
+        val sharer = TextSharer { text ->
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        }
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost, LocalNotifier provides notifier) {
+                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost, LocalNotifier provides notifier, LocalTextSharer provides sharer) {
                     RootScreen(inputs, actions)
                 }
             }

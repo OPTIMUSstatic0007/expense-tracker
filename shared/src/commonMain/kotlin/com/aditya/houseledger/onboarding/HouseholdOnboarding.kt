@@ -84,12 +84,13 @@ class HouseholdOnboarding(
 
     /**
      * Writes the household doc and then the profile for the local household [hid], and only then sets the flag.
-     * Built from the local rows, so a repeat writes the same values. A household owned by someone else was adopted
-     * from the cloud (it exists there already), so it only gets the flag.
+     * Built from the local rows, so a repeat writes the same values. A household owned by someone else exists
+     * in the cloud already (it was adopted or joined), so there only the profile is pointed at it.
      */
     private suspend fun register(hid: String, user: SignedInUser) {
         val household = db.householdDao().getById(hid) ?: error("household $hid vanished")
         if (household.ownerUid != user.uid) {
+            cloud.writeUserProfile(UserProfile(user.uid, user.displayName, hid, clock.nowMs()))
             markRegistered(hid)
             return
         }

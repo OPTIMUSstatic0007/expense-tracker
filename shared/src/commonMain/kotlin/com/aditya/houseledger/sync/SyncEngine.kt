@@ -79,6 +79,15 @@ class SyncEngine(
         }
     }
 
+    /** Runs [block], which moves this phone to another household, while no sync is running; afterwards the user is a member again. */
+    suspend fun <T> switchHousehold(block: suspend () -> T): T = lock.withLock { block().also { lost.value = false } }
+
+    /** Brings the household's name and members up to date without a whole sync. */
+    suspend fun refreshHousehold() = run {
+        cloud.readHousehold(householdId())?.let { projectHousehold(it) }
+        Unit
+    }
+
     private val failures get() = db.syncFailureDao()
 
     /** A synced table seen through the engine: its dirty rows as documents, and how to store a winning remote doc. */

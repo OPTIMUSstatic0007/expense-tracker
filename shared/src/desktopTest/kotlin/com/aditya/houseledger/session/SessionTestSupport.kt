@@ -18,7 +18,7 @@ import com.aditya.houseledger.backup.file.JvmBackupFiles
 import java.io.File
 
 /** File-backed sessions in [dir], shared by the sign-out and data-removal tests. */
-internal fun testSessionManager(dir: File, clock: FixedClock, cloud: FakeCloudStore, closeWaitMs: Long = 10_000): SessionManager {
+internal fun testSessionManager(dir: File, clock: FixedClock, cloud: com.aditya.houseledger.sync.CloudStore, closeWaitMs: Long = 10_000): SessionManager {
     val factory = DatabaseFactory(dir)
     return SessionManager { user ->
         val db = factory.builder("houseledger-${user.uid}.db").configured()

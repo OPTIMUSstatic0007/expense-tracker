@@ -56,6 +56,13 @@ import com.aditya.houseledger.ui.detail.RecentlyDeletedRoute
 import com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel
 import com.aditya.houseledger.ui.theme.LocalMotion
 import com.aditya.houseledger.ui.home.HomeTab
+import com.aditya.houseledger.ui.household.HouseholdRoute
+import com.aditya.houseledger.ui.household.HouseholdViewModel
+import com.aditya.houseledger.ui.household.JoinRoute
+import com.aditya.houseledger.ui.household.JoinViewModel
+import com.aditya.houseledger.ui.household.RemovedFromHouseholdScreen
+import com.aditya.houseledger.ui.household.RemovedViewModel
+import androidx.compose.foundation.layout.safeDrawingPadding
 import com.aditya.houseledger.ui.health.ConflictHistoryRoute
 import com.aditya.houseledger.ui.health.ConflictHistoryViewModel
 import com.aditya.houseledger.ui.health.DataHealthRoute
@@ -121,6 +128,14 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
         }
     }
 
+    // Removed from the household: only the way out is left, and the backup screens it leads to.
+    val removed by session.membershipLost.collectAsState()
+    if (removed && Route.BackupExport !in pushed) {
+        val vm = viewModel(viewModelStoreOwner = storeOwner, key = "removed") { RemovedViewModel(session) }
+        RemovedFromHouseholdScreen(vm, onBackUp = { sheetOpen = false; pushed.clear(); pushed.add(Route.BackupExport) }, modifier = modifier.safeDrawingPadding())
+        return
+    }
+
     val overlayOpen = pushed.isNotEmpty()
     val pop: () -> Unit = { pushed.removeAt(pushed.lastIndex) }
     // The open sheet handles Back itself (it may need to ask before closing).
@@ -147,7 +162,7 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
         val content: @Composable (Screen) -> Unit = { target ->
             when (target) {
                 is Screen.Pushed -> SubScreen(titleOf(target.route), onBack = pop) {
-                    PushedContent(target.route, session, stores, onEdit = openSheet, onOpen = { pushed.add(it) })
+                    PushedContent(target.route, session, stores, onEdit = openSheet, onOpen = { pushed.add(it) }, onHome = { pushed.clear(); tabIndex = Tab.Home.ordinal })
                 }
                 is Screen.TabScreen -> TabContent(
                     target.tab,
@@ -208,7 +223,7 @@ private sealed interface Screen {
 private fun Screen.isEntryDetail() = this is Screen.Pushed && route is Route.EntryDetail
 
 @Composable
-private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit, onOpen: (Route) -> Unit) {
+private fun PushedContent(route: Route, session: AccountSession, stores: SessionStores, onEdit: (String) -> Unit, onOpen: (Route) -> Unit, onHome: () -> Unit) {
     // Keyed by route too: with reduced motion one pushed screen replaces another without leaving the composition.
     DisposableEffect(stores, route) { onDispose { stores.releasePushedIfIdle(); stores.releaseLeftFlows() } }
     when (route) {
@@ -269,6 +284,14 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             val notifier = LocalNotifier.current
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "recurring") { RecurringViewModel(session, notifier) }
             RecurringRoute(vm)
+        }
+        Route.Household -> {
+            val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "household") { HouseholdViewModel(session) }
+            HouseholdRoute(vm, onJoin = { onOpen(Route.JoinHousehold) })
+        }
+        Route.JoinHousehold -> {
+            val vm = viewModel(viewModelStoreOwner = stores.flowOwner(route), key = "join-household") { JoinViewModel(session) }
+            JoinRoute(vm, onBackUp = { onOpen(Route.BackupExport) }, onJoined = onHome)
         }
         Route.Wallets -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "wallets") { WalletsViewModel(session) }
@@ -366,6 +389,8 @@ private fun titleOf(route: Route): String = when (route) {
     Route.Settings -> "Settings"
     Route.Categories -> "Categories"
     Route.Wallets -> "Wallets"
+    Route.Household -> "Household"
+    Route.JoinHousehold -> "Join a household"
     Route.Tags -> "Tags"
     Route.Recurring -> "Recurring entries"
     is Route.TagEntries -> "Search"

@@ -170,6 +170,9 @@ class AccessibilityTest : HealthHarness() {
         waitForTag("recurring-amount")
         found += problems("new recurring entry")
         onNodeWithTag("recurring-cancel").performClick()
+        runBlocking { s.db.householdDao().getAll().single().let { s.db.householdDao().upsert(it.copy(ownerUid = "uA")) } }
+        push("household", Route.Household, "household-invite")
+        push("join a household", Route.JoinHousehold, "join-check")
         push("wallets", Route.Wallets, "wallet-row-Cash")
         onNodeWithTag("wallet-order").performClick()
         waitForTag("move-up-Cash")

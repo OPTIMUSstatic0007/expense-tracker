@@ -37,6 +37,7 @@ abstract class HouseLedgerDatabase : RoomDatabase() {
     abstract fun syncStateDao(): SyncStateDao
     abstract fun syncFailureDao(): SyncFailureDao
     abstract fun ledgerDao(): LedgerDao
+    abstract fun householdMoveDao(): HouseholdMoveDao
 
     companion object {
         const val VERSION = 1

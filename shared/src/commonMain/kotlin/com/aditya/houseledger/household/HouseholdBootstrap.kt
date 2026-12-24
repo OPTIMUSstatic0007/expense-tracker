@@ -39,8 +39,8 @@ class HouseholdBootstrap(
     private val clock: Clock,
     private val ids: IdGenerator,
 ) {
-    /** Returns the household id, creating the household with default wallets and categories if none exists. All-or-nothing. */
-    suspend fun ensure(user: CurrentUser): String = db.writeTx {
+    /** Returns the household id, creating the household with default wallets and categories if none exists. All-or-nothing. Without [defaults] it starts empty. */
+    suspend fun ensure(user: CurrentUser, defaults: Boolean = true): String = db.writeTx {
         db.householdDao().firstId()?.let { return@writeTx it }
         val now = clock.nowMs()
         val householdId = ids.newId()
@@ -51,6 +51,7 @@ class HouseholdBootstrap(
         db.memberDao().insert(
             MemberEntity(householdId, user.uid, user.displayName, OWNER_COLOUR, MemberRole.OWNER, now),
         )
+        if (!defaults) return@writeTx householdId
         DEFAULT_WALLETS.forEachIndexed { i, (name, kind) ->
             db.walletDao().insert(WalletEntity(ids.newId(), householdId, name, kind, 0, i, false, meta))
         }
