@@ -21,8 +21,8 @@ android {
         applicationId = "com.aditya.houseledger"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0.0-beta2"
+        versionCode = 4
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
