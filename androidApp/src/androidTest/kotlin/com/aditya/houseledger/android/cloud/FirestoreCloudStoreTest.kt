@@ -40,10 +40,10 @@ class FirestoreCloudStoreTest {
         const val AUTH_PORT = 9099
 
         val firestore: FirebaseFirestore by lazy {
-            FirebaseFirestore.getInstance().also { it.useEmulator(HOST, FIRESTORE_PORT) }
+            FirebaseFirestore.getInstance().also { runCatching { it.useEmulator(HOST, FIRESTORE_PORT) } }
         }
         val auth: FirebaseAuth by lazy {
-            FirebaseAuth.getInstance().also { it.useEmulator(HOST, AUTH_PORT) }
+            FirebaseAuth.getInstance().also { runCatching { it.useEmulator(HOST, AUTH_PORT) } }
         }
     }
 
@@ -55,7 +55,7 @@ class FirestoreCloudStoreTest {
     fun setUp() = runBlocking {
         auth.createUserWithEmailAndPassword("t-${UUID.randomUUID()}@example.com", "password123").await()
         uid = auth.currentUser!!.uid
-        store = FirestoreCloudStore(firestore)
+        store = FirestoreCloudStore(firestore) { auth.currentUser?.uid }
         hid = "h-${UUID.randomUUID()}"
         store.createHousehold(
             RemoteHousehold(hid, "Home", uid, listOf(RemoteMember(uid, "Me", 0xFF112233, MemberRole.OWNER, 1_000L)), 1_000L),

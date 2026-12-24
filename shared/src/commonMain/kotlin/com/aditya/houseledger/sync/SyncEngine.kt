@@ -11,6 +11,9 @@ import com.aditya.houseledger.entries.EntryRepository
 import com.aditya.houseledger.entries.writeTx
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,6 +58,24 @@ class SyncEngine(
             action()
         } finally {
             if (got) lock.unlock()
+        }
+    }
+
+    private val lost = MutableStateFlow(false)
+
+    /**
+     * True once the cloud has said the user is no longer in this household. Nothing is recorded as a failure then, and
+     * rows waiting to upload keep waiting. A sync that works again clears it.
+     */
+    val membershipLost: StateFlow<Boolean> = lost.asStateFlow()
+
+    /** One run under the lock. */
+    private suspend fun <T> run(block: suspend () -> T): T = lock.withLock {
+        try {
+            block()
+        } catch (e: CloudError.NotAMember) {
+            lost.value = true
+            throw e
         }
     }
 
@@ -142,7 +163,7 @@ class SyncEngine(
      * One row failing never stops the others. If the database is closed under the run (sign-out), the run
      * stops with that exception and the rows stay dirty.
      */
-    suspend fun push(force: Boolean = false): PushReport = lock.withLock { pushUnlocked(force) }
+    suspend fun push(force: Boolean = false): PushReport = run { pushUnlocked(force) }
 
     private suspend fun pushUnlocked(force: Boolean): PushReport {
         val hid = householdId()
@@ -170,7 +191,7 @@ class SyncEngine(
      * order), then refreshes the household doc and its members. A doc that cannot be mapped is recorded in
      * sync_failures and skipped; the cursor still moves past it.
      */
-    suspend fun pull(): PullReport = lock.withLock { pullUnlocked() }
+    suspend fun pull(): PullReport = run { pullUnlocked() }
 
     private suspend fun pullUnlocked(): PullReport {
         val hid = householdId()
@@ -252,7 +273,7 @@ class SyncEngine(
      * Push, pull, and push again while there is something to send (the pull may have left dirty rows, or the user
      * edited meanwhile), at most 3 rounds. A cloud exception ends the run and leaves `sync.lastSuccessAt` alone.
      */
-    suspend fun syncOnce(): SyncReport = lock.withLock {
+    suspend fun syncOnce(): SyncReport = run {
         var push = PushReport(0, 0, 0)
         var pull = PullReport(0, 0, 0)
         for (round in 1..MAX_ROUNDS) {
@@ -261,6 +282,7 @@ class SyncEngine(
             if (!hasDispatchableDirtyRows()) break
         }
         db.syncStateDao().upsert(SyncStateEntity("sync.lastSuccessAt", clock.nowMs().toString()))
+        lost.value = false
         SyncReport(push, pull)
     }
 
@@ -286,20 +308,20 @@ class SyncEngine(
      * with one more attempt. Cloud errors from the fetch propagate to the caller (the failure row stays as it was).
      */
     suspend fun retry(collection: CloudCollection, rowId: String) {
-        lock.withLock {
+        run {
             val syncable = syncables.first { it.collection == collection }
             val hid = householdId()
             val row = syncable.dirtyRows().firstOrNull { it.id == rowId }
             val failure = failures.getById(collection.path, rowId)
             if (row != null) {
                 pushRow(hid, syncable, row, failure)
-                return@withLock
+                return@run
             }
-            if (failure == null) return@withLock
+            if (failure == null) return@run
             val doc = cloud.pullSince(hid, collection, 0L).firstOrNull { it.id == rowId }
             if (doc == null) {
                 failures.delete(collection.path, rowId)
-                return@withLock
+                return@run
             }
             try {
                 syncable.pull(hid, doc)
@@ -341,6 +363,8 @@ class SyncEngine(
                 }
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: CloudError.NotAMember) {
             throw e
         } catch (e: Exception) {
             recordFailure(table, row.id, failure, e)

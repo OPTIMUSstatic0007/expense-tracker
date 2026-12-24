@@ -25,7 +25,24 @@ data class RemoteHousehold(
 
 data class UserProfile(val uid: String, val displayName: String, val householdId: String?, val createdAt: Long)
 
-/** The cloud boundary. No Firebase or Android types, so a Windows client can implement it too. */
+/**
+ * An invite to a household. It carries the names to show, because someone who has not joined yet may read the invite but
+ * not the household.
+ */
+data class Invite(
+    val code: String,
+    val hid: String,
+    val createdBy: String,
+    val expiresAt: Long,
+    val householdName: String,
+    val ownerName: String,
+)
+
+/**
+ * The cloud boundary. No Firebase or Android types, so a Windows client can implement it too.
+ *
+ * Calls on a household the user is no longer in throw [CloudError.NotAMember].
+ */
 interface CloudStore {
     /** One transaction: read the remote doc, ask [remoteWins], otherwise write [fields] with `updatedAt` = server time. */
     suspend fun push(
@@ -53,6 +70,18 @@ interface CloudStore {
 
     /** Number of documents with `deletedAt == null`. */
     suspend fun countLive(hid: String, collection: CloudCollection): Long
+
+    /** False when the code is taken already; the caller tries another. */
+    suspend fun createInvite(invite: Invite): Boolean
+    suspend fun readInvite(code: String): Invite?
+    suspend fun deleteInvite(code: String)
+
+    /** Adds [me] to the household of the invite; fine to repeat. Throws [CloudError.InviteNotFound] or [CloudError.InviteExpired]. */
+    suspend fun joinHousehold(hid: String, code: String, me: RemoteMember)
+
+    /** Owner only. The invite this member used goes too, so it can't let them back in. */
+    suspend fun removeMember(hid: String, uid: String)
+    suspend fun renameHousehold(hid: String, name: String)
 
     /** Read-only access to the old app's `users/{uid}/transactions`. */
     suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction>

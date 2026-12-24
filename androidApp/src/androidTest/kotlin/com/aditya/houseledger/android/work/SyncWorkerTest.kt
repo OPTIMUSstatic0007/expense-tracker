@@ -29,6 +29,9 @@ import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
 import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.sync.CloudCollection
+import com.aditya.houseledger.sync.Invite
+import com.aditya.houseledger.sync.RemoteMember
+import com.aditya.houseledger.sync.CloudError
 import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.PushOutcome
 import com.aditya.houseledger.sync.RemoteDoc
@@ -56,6 +59,7 @@ import java.io.File
 /** Minimal CloudStore: pushes succeed (or throw), pulls are empty, the household doc always exists. */
 internal class TestCloudStore : CloudStore {
     @Volatile var failPush = false
+    @Volatile var removed = false
     @Volatile var pushes = 0
 
     override suspend fun push(
@@ -63,6 +67,7 @@ internal class TestCloudStore : CloudStore {
     ): PushOutcome {
         pushes++
         if (failPush) throw RuntimeException("offline")
+        if (removed) throw CloudError.NotAMember()
         return PushOutcome.Written(pushes.toLong())
     }
 
@@ -73,6 +78,12 @@ internal class TestCloudStore : CloudStore {
     override suspend fun readUserProfile(uid: String): UserProfile? = null
     override suspend fun writeUserProfile(p: UserProfile) = Unit
     override suspend fun countLive(hid: String, collection: CloudCollection): Long = 0
+    override suspend fun createInvite(invite: Invite): Boolean = true
+    override suspend fun readInvite(code: String): Invite? = null
+    override suspend fun deleteInvite(code: String) = Unit
+    override suspend fun joinHousehold(hid: String, code: String, me: RemoteMember) = Unit
+    override suspend fun removeMember(hid: String, uid: String) = Unit
+    override suspend fun renameHousehold(hid: String, name: String) = Unit
     override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> = emptyList()
 }
 

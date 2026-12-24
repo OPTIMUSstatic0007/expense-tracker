@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.JsonObject
 
 /** Non-push calls that [FakeCloudStore.failNextOp] can make fail once. */
-enum class FakeOp { READ_PROFILE, WRITE_PROFILE, CREATE_HOUSEHOLD, READ_HOUSEHOLD }
+enum class FakeOp { READ_PROFILE, WRITE_PROFILE, CREATE_HOUSEHOLD, READ_HOUSEHOLD, JOIN }
 
 /** One successful push, for assertions. */
 data class FakeWrite(val hid: String, val collection: CloudCollection, val id: String, val fields: JsonObject, val updatedAtMs: Long)
@@ -21,6 +21,9 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
     private val failures = mutableMapOf<Pair<CloudCollection, String>, Throwable>()
     private val opFailures = mutableMapOf<FakeOp, Throwable>()
     private val households = mutableMapOf<String, RemoteHousehold>()
+    private val invites = mutableMapOf<String, Invite>()
+    /** The code each member joined with, by household and uid. */
+    private val joinedWith = mutableMapOf<Pair<String, String>, String>()
     private val profiles = mutableMapOf<String, UserProfile>()
     private val changeFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
     private var lastStamp = Long.MIN_VALUE
@@ -133,6 +136,97 @@ class FakeCloudStore(private val serverClock: () -> Long) : CloudStore {
         docs.filterKeys { it.first == hid && it.second == collection }.values
             .count { it.fields["deletedAt"].let { d -> d == null || d is kotlinx.serialization.json.JsonNull } }
             .toLong()
+
+    override suspend fun createInvite(invite: Invite): Boolean {
+        if (offline) throw RuntimeException("offline")
+        if (invite.code in invites) return false
+        invites[invite.code] = invite
+        return true
+    }
+
+    override suspend fun readInvite(code: String): Invite? {
+        if (offline) throw RuntimeException("offline")
+        return invites[code]
+    }
+
+    override suspend fun deleteInvite(code: String) {
+        if (offline) throw RuntimeException("offline")
+        invites.remove(code)
+    }
+
+    override suspend fun joinHousehold(hid: String, code: String, me: RemoteMember) {
+        gate(FakeOp.JOIN)
+        val home = households[hid]
+        if (home != null && home.members.any { it.uid == me.uid }) return
+        val invite = invites[code]?.takeIf { it.hid == hid && home != null } ?: throw CloudError.InviteNotFound()
+        if (invite.expiresAt <= serverClock()) throw CloudError.InviteExpired()
+        households[hid] = home!!.copy(members = home.members + me)
+        joinedWith[hid to me.uid] = code
+        changeFlow.tryEmit(Unit)
+    }
+
+    override suspend fun removeMember(hid: String, uid: String) {
+        if (offline) throw RuntimeException("offline")
+        val home = households.getValue(hid)
+        households[hid] = home.copy(members = home.members.filter { it.uid != uid })
+        joinedWith.remove(hid to uid)?.let { invites.remove(it) }
+        changeFlow.tryEmit(Unit)
+    }
+
+    override suspend fun renameHousehold(hid: String, name: String) {
+        if (offline) throw RuntimeException("offline")
+        households[hid] = households.getValue(hid).copy(name = name)
+        changeFlow.tryEmit(Unit)
+    }
+
+    /** This cloud as [uid] sees it: a household they are not in is closed to them, like under the real rules. */
+    fun asUser(uid: String): CloudStore = object : CloudStore by this {
+        private fun check(hid: String) {
+            if (offline) throw RuntimeException("offline")
+            val home = households[hid] ?: return
+            if (home.members.none { it.uid == uid }) throw CloudError.NotAMember()
+        }
+
+        private fun checkOwner(hid: String) {
+            check(hid)
+            if (households[hid]?.ownerUid != uid) throw CloudError.Other(IllegalStateException("PERMISSION_DENIED"))
+        }
+
+        override suspend fun push(hid: String, collection: CloudCollection, id: String, fields: JsonObject, remoteWins: (RemoteDoc) -> Boolean): PushOutcome {
+            check(hid)
+            return this@FakeCloudStore.push(hid, collection, id, fields, remoteWins)
+        }
+
+        override suspend fun pullSince(hid: String, collection: CloudCollection, sinceMs: Long): List<RemoteDoc> {
+            check(hid)
+            return this@FakeCloudStore.pullSince(hid, collection, sinceMs)
+        }
+
+        override suspend fun readHousehold(hid: String): RemoteHousehold? {
+            check(hid)
+            return this@FakeCloudStore.readHousehold(hid)
+        }
+
+        override suspend fun countLive(hid: String, collection: CloudCollection): Long {
+            check(hid)
+            return this@FakeCloudStore.countLive(hid, collection)
+        }
+
+        override suspend fun createInvite(invite: Invite): Boolean {
+            check(invite.hid)
+            return this@FakeCloudStore.createInvite(invite)
+        }
+
+        override suspend fun removeMember(hid: String, uid: String) {
+            checkOwner(hid)
+            this@FakeCloudStore.removeMember(hid, uid)
+        }
+
+        override suspend fun renameHousehold(hid: String, name: String) {
+            check(hid)
+            this@FakeCloudStore.renameHousehold(hid, name)
+        }
+    }
 
     override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> = legacy[uid].orEmpty()
 }

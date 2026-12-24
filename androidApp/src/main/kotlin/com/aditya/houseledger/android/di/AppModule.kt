@@ -54,7 +54,7 @@ val appModule = module {
     single<Clock> { SystemClock }
     single<IdGenerator> { UuidGenerator }
     single { DatabaseFactory(androidContext()) }
-    single<CloudStore> { FirestoreCloudStore(FirebaseFirestore.getInstance()) }
+    single<CloudStore> { FirestoreCloudStore(FirebaseFirestore.getInstance()) { FirebaseAuth.getInstance().currentUser?.uid } }
     single { FirebaseAuth.getInstance() }
     single { CredentialManager.create(androidContext()) }
     single { GoogleAuthGateway(androidContext(), get(), get()) }

@@ -2,6 +2,8 @@ package com.aditya.houseledger.android.cloud
 
 import com.aditya.houseledger.legacy.LegacyTransaction
 import com.aditya.houseledger.sync.CloudCollection
+import com.aditya.houseledger.sync.Invite
+import com.aditya.houseledger.sync.RemoteMember
 import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.PushOutcome
 import com.aditya.houseledger.sync.RemoteDoc
@@ -25,5 +27,11 @@ class UnconfiguredCloudStore : CloudStore {
     override suspend fun readUserProfile(uid: String): UserProfile? = fail()
     override suspend fun writeUserProfile(p: UserProfile) = fail()
     override suspend fun countLive(hid: String, collection: CloudCollection): Long = fail()
+    override suspend fun createInvite(invite: Invite): Boolean = fail()
+    override suspend fun readInvite(code: String): Invite? = fail()
+    override suspend fun deleteInvite(code: String) = fail()
+    override suspend fun joinHousehold(hid: String, code: String, me: RemoteMember) = fail()
+    override suspend fun removeMember(hid: String, uid: String) = fail()
+    override suspend fun renameHousehold(hid: String, name: String) = fail()
     override suspend fun readLegacyTransactions(uid: String): List<LegacyTransaction> = fail()
 }

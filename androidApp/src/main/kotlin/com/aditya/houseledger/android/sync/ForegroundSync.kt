@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -64,6 +65,9 @@ class ForegroundSync(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Cloud listener failed", e)
+                // A refused listener may mean the user was removed from the household; a sync finds out.
+                syncQuietly(session)
+                session.membershipLost.first { !it }
             }
             delay(RETRY_MS)
         }

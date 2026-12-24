@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.aditya.houseledger.onboarding.HouseholdNotRegisteredException
 import com.aditya.houseledger.session.AuthGateway
 import com.aditya.houseledger.session.SessionManager
+import com.aditya.houseledger.sync.CloudError
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -38,6 +39,8 @@ class SyncWorker(
             // A fresh account has no (cloud-registered) household until onboarding finishes; that is not a failure,
             // and retrying will not help: onboarding registers it on the next sign-in run.
             if (e.message == NO_HOUSEHOLD || e is HouseholdNotRegisteredException) return Result.success()
+            // Removed from the household: the app shows it, and trying again changes nothing.
+            if (e is CloudError.NotAMember) return Result.success()
             Log.w(TAG, "Sync failed", e)
             return Result.retry()
         }

@@ -7,6 +7,7 @@ import com.aditya.houseledger.data.entities.SyncStateEntity
 import com.aditya.houseledger.household.HouseholdBootstrap
 import com.aditya.houseledger.session.SignedInUser
 import com.aditya.houseledger.sync.CloudCollection
+import com.aditya.houseledger.sync.CloudError
 import com.aditya.houseledger.sync.CloudStore
 import com.aditya.houseledger.sync.RemoteHousehold
 import com.aditya.houseledger.sync.RemoteMember
@@ -63,7 +64,10 @@ class HouseholdOnboarding(
             return OnboardingResult.Existing(hid)
         }
 
-        val remote = cloud.readUserProfile(user.uid)?.householdId?.let { cloud.readHousehold(it) }
+        val remote = cloud.readUserProfile(user.uid)?.householdId?.let { hid ->
+            // Removed from it while away: start afresh, like someone without a household.
+            try { cloud.readHousehold(hid) } catch (e: CloudError.NotAMember) { null }
+        }
         if (remote != null && remote.members.any { it.uid == user.uid }) {
             bootstrap.adopt(remote)
             // Pull everything from scratch; stale cursors from an earlier install must not hide documents.

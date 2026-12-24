@@ -20,6 +20,7 @@ import com.aditya.houseledger.backup.points.RestorePoint
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
@@ -46,6 +47,8 @@ class AccountSession(
         db.registeredHouseholdId()
             ?: if (db.householdDao().firstId() == null) error("no household yet") else throw HouseholdNotRegisteredException()
     }
+    /** The user was removed from this household; what they have on this phone stays. */
+    val membershipLost: StateFlow<Boolean> get() = engine.membershipLost
     val syncStatus: Flow<SyncStatus> = observeSyncStatus(db)
 
     private val pointsInFlight = MutableStateFlow(0)
