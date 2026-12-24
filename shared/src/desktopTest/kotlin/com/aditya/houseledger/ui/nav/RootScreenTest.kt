@@ -1,5 +1,8 @@
 package com.aditya.houseledger.ui.nav
 
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextInput
+import kotlin.test.assertTrue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -77,12 +80,14 @@ class RootScreenTest {
     private val phase = MutableStateFlow<StartPhase>(StartPhase.SignedOut)
     private val lastError = MutableStateFlow<String?>(null)
     private val session = MutableStateFlow<AccountSession?>(null)
+    private val locked = MutableStateFlow<Boolean?>(false)
+    private val external = com.aditya.houseledger.platform.ExternalActions()
     private var signInClicks = 0
     private var retries = 0
     private var exported: RestorePoint? = null
     private val points = listOf(RestorePoint("p1", PointKind.SCHEDULED, "daily", noonIst("2026-12-09"), "p1.db", true, 4096))
 
-    @BeforeTest fun mainDispatcher() = kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Default)
+    @BeforeTest fun mainDispatcher() = kotlinx.coroutines.Dispatchers.setMain(com.aditya.houseledger.testing.ScreenThread)
 
     @AfterTest fun tearDown() {
         // View models stop and the database closes while Main is still set; only then is Main reset.
@@ -107,7 +112,7 @@ class RootScreenTest {
         ) {
             HouseLedgerTheme(ThemeMode.LIGHT, platform, systemDark = false) {
                 RootScreen(
-                    inputs = RootInputs(user, phase, lastError, session),
+                    inputs = RootInputs(user, phase, lastError, session, locked, external),
                     actions = RootActions(
                         signIn = { signInClicks++ },
                         retry = { retries++ },
@@ -131,6 +136,46 @@ class RootScreenTest {
         onNodeWithText("Sign in with Google").performClick()
         assertEquals(1, signInClicks)
         assertEquals(0, onAllNodesWithTagCount("title-home"))
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.shows(tag: String) = onAllNodesWithTagCount(tag) > 0
+
+    /** "Add entry" from the widget while locked: nothing is shown until the unlock, then the sheet opens, once. */
+    @Test
+    fun externalAddEntryWaitsForUnlockAndNothingIsShownBefore() = runComposeUiTest {
+        val s = signedInWithOpenSession(); runBlocking { finishSetup(s) }
+        locked.value = null
+        external.requestAddEntry()
+        show()
+        waitForIdle()
+        assertTrue(!shows("lock-screen") && !shows("title-home"))
+        locked.value = true
+        waitUntil(timeoutMillis = 10_000L) { shows("lock-screen") }
+        assertTrue(!shows("add-sheet") && !shows("title-home"))
+        assertEquals(0, onAllNodesWithText("₹", substring = true).fetchSemanticsNodes().size)
+        locked.value = false
+        waitUntil(timeoutMillis = 10_000L) { shows("type-it") }
+        assertEquals(false, external.addEntry.value)
+    }
+
+    /** Locking half way through an entry keeps what was entered. */
+    @Test
+    fun lockingKeepsAHalfTypedEntry() = runComposeUiTest {
+        val s = signedInWithOpenSession(); runBlocking { finishSetup(s) }
+        external.requestAddEntry()
+        show()
+        waitUntil(timeoutMillis = 10_000L) { shows("type-it") }
+        onNodeWithTag("type-it").performTextInput("845 dmart")
+        onNodeWithTag("note-field").performTextInput("weekly shop")
+        locked.value = true
+        waitUntil(timeoutMillis = 10_000L) { shows("lock-screen") }
+        assertTrue(!shows("add-sheet"))
+        assertEquals(0, onAllNodesWithText("weekly shop").fetchSemanticsNodes().size)
+        locked.value = false
+        waitUntil(timeoutMillis = 10_000L) { shows("type-it") }
+        onNodeWithTag("type-it").assertTextContains("845 dmart")
+        onNodeWithTag("note-field").assertTextContains("weekly shop")
+        onNodeWithTag("save").assertTextContains("Save ₹845")
     }
 
     @Test

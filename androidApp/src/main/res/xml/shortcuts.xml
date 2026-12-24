@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add-entry"
+        android:shortcutShortLabel="@string/add_entry">
+        <intent
+            android:action="com.aditya.houseledger.action.ADD_ENTRY"
+            android:targetClass="com.aditya.houseledger.android.MainActivity"
+            android:targetPackage="com.aditya.houseledger" />
+    </shortcut>
+</shortcuts>

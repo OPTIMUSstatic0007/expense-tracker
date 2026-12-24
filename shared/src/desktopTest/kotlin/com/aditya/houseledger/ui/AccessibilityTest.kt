@@ -72,6 +72,10 @@ class AccessibilityTest : HealthHarness() {
             object : DeviceSettings {
                 override val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
                 override suspend fun setThemeMode(m: ThemeMode) = Unit
+                override val lockEnabled = MutableStateFlow(true)
+                override val lockTimeout = MutableStateFlow(com.aditya.houseledger.lock.LockTimeout.ONE_MINUTE)
+                override suspend fun setLockEnabled(on: Boolean) = Unit
+                override suspend fun setLockTimeout(t: com.aditya.houseledger.lock.LockTimeout) = Unit
             },
             object : AuthGateway {
                 override val user = MutableStateFlow<SignedInUser?>(s.user)

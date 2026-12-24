@@ -2,6 +2,8 @@
 
 package com.aditya.houseledger.ui.settings
 
+import com.aditya.houseledger.lock.LockTimeout
+import com.aditya.houseledger.platform.BiometricGate
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
@@ -44,6 +46,15 @@ class SettingsScreenTest : HealthHarness() {
     private class FakeSettings : DeviceSettings {
         override val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
         override suspend fun setThemeMode(m: ThemeMode) { themeMode.value = m }
+        override val lockEnabled = MutableStateFlow(false)
+        override val lockTimeout = MutableStateFlow(LockTimeout.ONE_MINUTE)
+        override suspend fun setLockEnabled(on: Boolean) { lockEnabled.value = on }
+        override suspend fun setLockTimeout(t: LockTimeout) { lockTimeout.value = t }
+    }
+
+    private class FakeGate(var secure: Boolean = true, var passes: Boolean = true) : BiometricGate {
+        override fun canAuthenticate() = secure
+        override suspend fun authenticate(title: String) = passes
     }
 
     private class FakeAuth(user: SignedInUser) : AuthGateway {
@@ -55,6 +66,7 @@ class SettingsScreenTest : HealthHarness() {
     }
 
     private val device = FakeSettings()
+    private val gate = FakeGate()
     private val secrets = FakeSecretStore()
     private lateinit var auth: FakeAuth
     private var onDelete: () -> Unit = {}
@@ -66,7 +78,7 @@ class SettingsScreenTest : HealthHarness() {
     private fun vm(s: AccountSession): SettingsViewModel {
         auth = FakeAuth(s.user)
         val remover = AccountDataRemover(sessions, { uid -> onDelete(); listOf("", "-wal", "-shm").forEach { File(dir, "houseledger-$uid.db$it").delete() } }, clock)
-        return vm(SettingsViewModel::class) { SettingsViewModel(s, SettingsHost(device, auth, remover, secrets, "2.0.0 (7)")) }
+        return vm(SettingsViewModel::class) { SettingsViewModel(s, SettingsHost(device, auth, remover, secrets, "2.0.0 (7)", gate)) }
     }
 
     private fun ComposeUiTest.show(v: SettingsViewModel) = setContent {
@@ -85,6 +97,28 @@ class SettingsScreenTest : HealthHarness() {
         waitFor("dark to be selected") { runCatching { onNodeWithTag("theme-dark").assertIsSelected() }.isSuccess }
         assertEquals(ThemeMode.DARK, device.themeMode.value)
         onNodeWithTag("settings-version").assertTextContains("Gharly 2.0.0 (7)")
+    }
+
+    @Test fun appLockIsTurnedOnOnlyAfterTheCheck() = runComposeUiTest {
+        gate.passes = false
+        show(vm(session()))
+        onNodeWithTag("app-lock").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(false, device.lockEnabled.value)
+        gate.passes = true
+        onNodeWithTag("app-lock").performClick()
+        waitForTag("lock-one_minute")
+        onNodeWithTag("lock-immediately").performScrollTo().performClick()
+        waitFor("the timeout") { device.lockTimeout.value == LockTimeout.IMMEDIATELY }
+        onNodeWithTag("app-lock").performScrollTo().performClick()
+        waitFor("the lock to be off") { !device.lockEnabled.value }
+    }
+
+    @Test fun appLockNeedsAPhoneWithAScreenLock() = runComposeUiTest {
+        gate.secure = false
+        show(vm(session()))
+        waitForTag("app-lock-unavailable")
+        assertTrue(!has("app-lock"))
     }
 
     @Test fun signOutDialogSaysNothingIsDeleted() = runComposeUiTest {

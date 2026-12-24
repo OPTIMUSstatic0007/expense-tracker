@@ -1,5 +1,8 @@
 package com.aditya.houseledger.ui.nav
 
+import com.aditya.houseledger.platform.ExternalActions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -97,7 +100,7 @@ import com.aditya.houseledger.ui.settings.SettingsViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier) {
+fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = Modifier, external: ExternalActions = remember { ExternalActions() }) {
     // Screen view models belong to the session, not to this composition, so a rotation keeps them.
     val storeOwner = remember(stores, session.user.uid) { stores.ownerFor(session.user.uid) }
 
@@ -109,6 +112,14 @@ fun AppNav(session: AccountSession, stores: SessionStores, modifier: Modifier = 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var sheetEditId by rememberSaveable { mutableStateOf<String?>(null) }
     val openSheet: (String?) -> Unit = { id -> sheetEditId = id; sheetOpen = true }
+    val addAsked by external.addEntry.collectAsState()
+    LaunchedEffect(addAsked) {
+        if (addAsked) {
+            // A sheet that is already open keeps what was entered in it.
+            if (!sheetOpen) openSheet(null)
+            external.addEntryOpened()
+        }
+    }
 
     val overlayOpen = pushed.isNotEmpty()
     val pop: () -> Unit = { pushed.removeAt(pushed.lastIndex) }

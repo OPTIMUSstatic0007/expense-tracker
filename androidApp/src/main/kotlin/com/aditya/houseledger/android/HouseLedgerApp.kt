@@ -1,5 +1,15 @@
 package com.aditya.houseledger.android
 
+import com.aditya.houseledger.lock.LockPolicy
+import com.aditya.houseledger.lock.LockState
+import com.aditya.houseledger.lock.LockTimeout
+import com.aditya.houseledger.platform.DeviceSettings
+import com.aditya.houseledger.android.widget.BalanceWidgetUpdater
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.CancellationException
@@ -43,6 +53,7 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             androidContext(this@HouseLedgerApp)
             modules(appModule)
         }
+        startLock()
         scheduleDailyMaintenance()
         scheduleWeeklyExport()
         // The session opens off the main thread once Firebase reports a signed-in user; no user means no session.
@@ -67,10 +78,27 @@ class HouseLedgerApp : Application(), Configuration.Provider {
                     }
                 }
             }
+            appScope.launch { get<BalanceWidgetUpdater>().watch() }
             RecurringWorker.schedule(WorkManager.getInstance(this))
         } catch (e: Throwable) {
             Log.e(DailyMaintenanceWorker.TAG, "Could not schedule recurring entries", e)
         }
+    }
+
+    /** Follows the whole app leaving the screen and coming back, not one activity, so a rotation never locks. */
+    private fun startLock() {
+        val lock = get<LockState>()
+        val settings = get<DeviceSettings>()
+        appScope.launch(Dispatchers.Main) {
+            combine(settings.lockEnabled, settings.lockTimeout) { on, timeout -> LockPolicy(on, timeout) }
+                // Unreadable: ask for the phone's own unlock rather than show the data.
+                .catch { emit(LockPolicy(true, LockTimeout.ONE_MINUTE)) }
+                .collect { lock.setPolicy(it) }
+        }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = lock.onForeground()
+            override fun onStop(owner: LifecycleOwner) = lock.onBackground()
+        })
     }
 
     /**

@@ -1,5 +1,9 @@
 package com.aditya.houseledger.android.di
 
+import com.aditya.houseledger.lock.LockState
+import com.aditya.houseledger.platform.ExternalActions
+import com.aditya.houseledger.android.platform.AndroidBiometricGate
+import com.aditya.houseledger.android.widget.BalanceWidgetUpdater
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.credentials.CredentialManager
 import com.aditya.houseledger.android.auth.GoogleAuthGateway
@@ -74,9 +78,13 @@ val appModule = module {
     single<DeviceSettings> { DataStoreDeviceSettings(androidContext()) }
     single<PlatformUi> { AndroidPlatformUi(androidContext()) }
     single<Haptics> { AndroidHaptics(androidContext()) }
-    single { AndroidFileGateway(androidContext()) }
+    single { AndroidFileGateway(androidContext(), get()) }
     single { BackupPlatform(get<AndroidFileGateway>(), KeystoreSecretStore(androidContext())) }
 
+    single { LockState(android.os.SystemClock::elapsedRealtime) }
+    single { AndroidBiometricGate(androidContext()) }
+    single { ExternalActions() }
+    single { BalanceWidgetUpdater(androidContext(), get(), get(), get()) }
     single { AndroidNotifier(androidContext()) }
     single<Notifier> { get<AndroidNotifier>() }
     single { SyncScheduler(WorkManager.getInstance(androidContext())) }
@@ -98,6 +106,7 @@ val appModule = module {
         SettingsHost(
             get(), get(), remover, get<BackupPlatform>().secrets,
             version = "${info.versionName.orEmpty()} (${PackageInfoCompat.getLongVersionCode(info)})",
+            gate = get<AndroidBiometricGate>(),
         )
     }
 }

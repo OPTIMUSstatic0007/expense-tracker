@@ -1,5 +1,14 @@
 package com.aditya.houseledger.android
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.view.WindowManager
+import com.aditya.houseledger.android.platform.AndroidBiometricGate
+import com.aditya.houseledger.lock.LockState
+import com.aditya.houseledger.platform.ExternalActions
+import kotlinx.coroutines.flow.catch
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -50,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private val backupPlatform: BackupPlatform by inject()
     private val settingsHost: SettingsHost by inject()
     private val notifier: AndroidNotifier by inject()
+    private val lock: LockState by inject()
+    private val gate: AndroidBiometricGate by inject()
+    private val external: ExternalActions by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -63,6 +75,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         fileGateway.attach(this)
         notifier.attach(this)
+        gate.attach(this)
+        // Not after a rotation or a restore: the same intent is delivered again then.
+        if (savedInstanceState == null) takeAction(intent)
+        lifecycleScope.launch { deviceSettings.lockEnabled.catch { emit(true) }.collect(::hideFromRecents) }
         val actions = RootActions(
             signIn = {
                 lifecycleScope.launch {
@@ -74,8 +90,9 @@ class MainActivity : ComponentActivity() {
             retry = { lifecycleScope.launch { starter.retry() } },
             listRestorePoints = { uid -> withContext(Dispatchers.IO) { RestorePointFiles.list(pointsDir(uid)) } },
             exportRestorePoint = { uid, point -> startExport(uid, point) },
+            unlock = { if (gate.authenticate("Unlock $APP_NAME")) lock.onUnlocked() },
         )
-        val inputs = rootInputs(auth, sessions, starter)
+        val inputs = rootInputs(auth, sessions, starter, lock.locked, external)
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
@@ -84,6 +101,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeAction(intent)
+    }
+
+    private fun takeAction(intent: Intent?) {
+        val again = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent?.action == ACTION_ADD_ENTRY && !again) external.requestAddEntry()
+    }
+
+    /** With the lock on, the list of recent apps must not show the figures. */
+    private fun hideFromRecents(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    companion object {
+        const val ACTION_ADD_ENTRY = "com.aditya.houseledger.action.ADD_ENTRY"
+
+        /** Opens the add sheet, in the app that is already open if there is one. */
+        fun addEntryIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_ADD_ENTRY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        fun addEntryPendingIntent(context: Context): PendingIntent =
+            PendingIntent.getActivity(context, 2, addEntryIntent(context), PendingIntent.FLAG_IMMUTABLE)
     }
 
     private fun pointsDir(uid: String) = File(filesDir, "restore_points/$uid")
@@ -96,6 +141,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         pendingExport = file
+        lock.visitingPicker()
         exportTarget.launch("${APP_NAME}-restore-point-${point.id}.db")
     }
 

@@ -1,5 +1,9 @@
 package com.aditya.houseledger.ui.settings
 
+import com.aditya.houseledger.lock.LockTimeout
+import com.aditya.houseledger.platform.BiometricGate
+import com.aditya.houseledger.platform.NoBiometricGate
+import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.compositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,6 +32,7 @@ class SettingsHost(
     val remover: AccountDataRemover,
     val secrets: SecretStore,
     val version: String,
+    val gate: BiometricGate = NoBiometricGate,
 )
 
 val LocalSettingsHost = compositionLocalOf<SettingsHost?> { null }
@@ -39,6 +44,10 @@ data class SettingsUi(
     val accountName: String = "",
     val accountEmail: String? = null,
     val version: String = "",
+    val lockEnabled: Boolean = false,
+    val lockTimeout: LockTimeout = LockTimeout.ONE_MINUTE,
+    /** False when the phone has no screen lock to check against. */
+    val canLock: Boolean = false,
     /** The answer to the last tap on "Remove this account's data"; null when not asked. */
     val removal: RemovalCheck? = null,
     val typed: String = "",
@@ -54,7 +63,7 @@ data class SettingsUi(
  */
 class SettingsViewModel(private val session: AccountSession, private val host: SettingsHost) : ViewModel() {
     private val _state = MutableStateFlow(
-        SettingsUi(accountName = session.user.displayName, accountEmail = session.user.email, version = host.version),
+        SettingsUi(accountName = session.user.displayName, accountEmail = session.user.email, version = host.version, canLock = host.gate.canAuthenticate()),
     )
     val state: StateFlow<SettingsUi> = _state.asStateFlow()
 
@@ -64,9 +73,22 @@ class SettingsViewModel(private val session: AccountSession, private val host: S
                 .catch { e -> if (e is CancellationException) throw e else _state.update { it.copy(message = "Couldn't read the theme setting.") } }
                 .collect { mode -> _state.update { it.copy(theme = mode) } }
         }
+        viewModelScope.launch {
+            combine(host.device.lockEnabled, host.device.lockTimeout) { on, timeout -> on to timeout }
+                .catch { e -> if (e is CancellationException) throw e else _state.update { it.copy(message = "Couldn't read the app lock setting.") } }
+                .collect { (on, timeout) -> _state.update { it.copy(lockEnabled = on, lockTimeout = timeout) } }
+        }
     }
 
     fun setTheme(mode: ThemeMode) = work("Couldn't save the theme. Try again.") { host.device.setThemeMode(mode) }
+
+    /** Turning it on asks for the fingerprint or screen lock first, so it can't be turned on by someone who couldn't open it again. */
+    fun setLock(on: Boolean) = work("Couldn't change the app lock. Try again.") {
+        if (!on || (host.gate.canAuthenticate() && host.gate.authenticate("Turn on app lock"))) host.device.setLockEnabled(on)
+        _state.update { it.copy(canLock = host.gate.canAuthenticate()) }
+    }
+
+    fun setLockTimeout(timeout: LockTimeout) = work("Couldn't change the app lock. Try again.") { host.device.setLockTimeout(timeout) }
 
     fun signOut() = work("Couldn't sign out. Try again.") {
         withContext(NonCancellable) { host.auth.signOut() }

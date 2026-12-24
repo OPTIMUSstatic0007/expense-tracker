@@ -1,5 +1,8 @@
 package com.aditya.houseledger.ui.settings
 
+import com.aditya.houseledger.lock.LockTimeout
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,7 +45,7 @@ import com.aditya.houseledger.ui.components.ConfirmDialog
 fun SettingsRoute(vm: SettingsViewModel, onBackUp: () -> Unit, onDataHealth: () -> Unit, modifier: Modifier = Modifier) {
     val ui by vm.state.collectAsState()
     SettingsScreen(
-        ui, vm::setTheme, vm::signOut, vm::askRemoval, vm::setTyped, vm::remove, vm::dismissRemoval,
+        ui, vm::setTheme, vm::setLock, vm::setLockTimeout, vm::signOut, vm::askRemoval, vm::setTyped, vm::remove, vm::dismissRemoval,
         onBackUp = { vm.dismissRemoval(); onBackUp() },
         onDataHealth = { vm.dismissRemoval(); onDataHealth() },
         modifier = modifier,
@@ -53,6 +56,8 @@ fun SettingsRoute(vm: SettingsViewModel, onBackUp: () -> Unit, onDataHealth: () 
 fun SettingsScreen(
     ui: SettingsUi,
     onTheme: (ThemeMode) -> Unit,
+    onLock: (Boolean) -> Unit,
+    onLockTimeout: (LockTimeout) -> Unit,
     onSignOut: () -> Unit,
     onAskRemoval: () -> Unit,
     onTyped: (String) -> Unit,
@@ -72,6 +77,27 @@ fun SettingsScreen(
             ThemeRow("Same as the phone", ThemeMode.SYSTEM, ui.theme, onTheme)
             ThemeRow("Light", ThemeMode.LIGHT, ui.theme, onTheme)
             ThemeRow("Dark", ThemeMode.DARK, ui.theme, onTheme)
+        }
+
+        Heading("App lock")
+        if (ui.canLock || ui.lockEnabled) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(ui.lockEnabled, enabled = !ui.busy, role = Role.Switch, onValueChange = onLock).testTag("app-lock"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Ask for your fingerprint or screen lock", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                Switch(ui.lockEnabled, onCheckedChange = null)
+            }
+            if (ui.lockEnabled) {
+                Column(Modifier.selectableGroup()) {
+                    LockTimeout.entries.forEach { t ->
+                        ChoiceRow(t.label, t == ui.lockTimeout, "lock-${t.name.lowercase()}") { onLockTimeout(t) }
+                    }
+                }
+                Line("The widget on your home screen hides the balance while this is on.")
+            }
+        } else {
+            Line("Set a screen lock on your phone first to use the app lock.", "app-lock-unavailable")
         }
 
         Heading("Account")
@@ -145,12 +171,16 @@ private fun Action(label: String, enabled: Boolean, tag: String, onClick: () -> 
     OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag), enabled = enabled) { Text(label) }
 
 @Composable
-private fun ThemeRow(label: String, mode: ThemeMode, selected: ThemeMode, onTheme: (ThemeMode) -> Unit) {
+private fun ThemeRow(label: String, mode: ThemeMode, selected: ThemeMode, onTheme: (ThemeMode) -> Unit) =
+    ChoiceRow(label, mode == selected, "theme-${mode.name.lowercase()}") { onTheme(mode) }
+
+@Composable
+private fun ChoiceRow(label: String, selected: Boolean, tag: String, onPick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(mode == selected, role = Role.RadioButton) { onTheme(mode) }.testTag("theme-${mode.name.lowercase()}"),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onPick).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RadioButton(mode == selected, onClick = null)
+        RadioButton(selected, onClick = null)
         Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
     }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="add_entry">Add entry</string>
+    <string name="widget_label">Total balance</string>
+    <string name="widget_waiting">…</string>
+    <string name="widget_description">Your total balance, with a button to add an entry</string>
+</resources>

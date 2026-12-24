@@ -1,5 +1,6 @@
 package com.aditya.houseledger.android.platform
 
+import com.aditya.houseledger.lock.LockState
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -24,7 +25,7 @@ import java.io.IOException
  * The Storage Access Framework picker. It belongs to the app, not to an activity: a rotation while the picker is open
  * recreates the activity, whose new registration (same keys) receives the result and completes the waiting call.
  */
-class AndroidFileGateway(context: Context) : FileGateway {
+class AndroidFileGateway(context: Context, private val lock: LockState) : FileGateway {
     private class NewFile(val name: String, val mime: String)
 
     private val resolver = context.applicationContext.contentResolver
@@ -58,6 +59,7 @@ class AndroidFileGateway(context: Context) : FileGateway {
                 val result = CompletableDeferred<Uri?>()
                 pending = result
                 try {
+                    lock.visitingPicker()
                     launch()
                     result.await()
                 } finally {

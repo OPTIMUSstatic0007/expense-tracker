@@ -1,5 +1,9 @@
 package com.aditya.houseledger.ui.nav
 
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.aditya.houseledger.platform.ExternalActions
+import com.aditya.houseledger.ui.lock.LockScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,10 +39,13 @@ class RootInputs(
     val phase: StateFlow<StartPhase>,
     val lastError: StateFlow<String?>,
     val session: StateFlow<AccountSession?>,
+    /** Null until the lock setting has been read. */
+    val locked: StateFlow<Boolean?> = MutableStateFlow(false),
+    val external: ExternalActions = ExternalActions(),
 )
 
-fun rootInputs(auth: AuthGateway, sessions: SessionManager, starter: SessionStarter) =
-    RootInputs(auth.user, starter.phase, starter.lastError, sessions.current)
+fun rootInputs(auth: AuthGateway, sessions: SessionManager, starter: SessionStarter, locked: StateFlow<Boolean?>, external: ExternalActions) =
+    RootInputs(auth.user, starter.phase, starter.lastError, sessions.current, locked, external)
 
 /** What the host (the Android activity) does for the root gate. */
 class RootActions(
@@ -48,6 +55,8 @@ class RootActions(
     /** Restore points kept under `restore_points/<uid>/`, listed without opening any database. */
     val listRestorePoints: suspend (uid: String) -> List<RestorePoint>,
     val exportRestorePoint: (uid: String, point: RestorePoint) -> Unit,
+    /** Asks for the fingerprint or screen lock and opens the app when that worked. */
+    val unlock: suspend () -> Unit = {},
 )
 
 /**
@@ -64,13 +73,17 @@ fun RootScreen(
     val phase by inputs.phase.collectAsState()
     val error by inputs.lastError.collectAsState()
     val session by inputs.session.collectAsState()
+    val locked by inputs.locked.collectAsState()
+    // Keeps the tab, an open sheet and what was typed while the lock screen replaces the app.
+    val kept = rememberSaveableStateHolder()
     val stores = viewModel { SessionStores() }
     val appVisible = user != null && phase is StartPhase.Open && session != null
     // Sign-out, removing the account's data (its session closes first) or a failed open stops the screens' view models; rotation never gets here.
     // Runs in the same apply pass that removes AppNav, so the view models stop before the database closes.
     DisposableEffect(appVisible) {
         if (!appVisible) stores.clear()
-        onDispose {}
+        val uid = user?.uid
+        onDispose { if (appVisible && uid != null && inputs.user.value?.uid != uid) kept.removeState(uid) }
     }
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("root")) {
@@ -78,6 +91,8 @@ fun RootScreen(
         val current = phase
         when {
             signedIn == null -> SignInScreen(onSignIn = actions.signIn, modifier = Modifier.safeDrawingPadding())
+            locked == null -> Opening()
+            locked == true -> LockScreen(actions.unlock, Modifier.safeDrawingPadding())
             current is StartPhase.OpenFailed -> RecoveryScreen(
                 uid = current.uid,
                 listRestorePoints = actions.listRestorePoints,
@@ -94,7 +109,7 @@ fun RootScreen(
                 val s = setup
                 when {
                     s == null -> Opening()
-                    s.finished && open != null -> AppNav(open, stores)
+                    s.finished && open != null -> kept.SaveableStateProvider(open.user.uid) { AppNav(open, stores, external = inputs.external) }
                     else -> OnboardingScreen(setup = s, failed = error != null, onRetry = actions.retry, modifier = Modifier.safeDrawingPadding())
                 }
             }
