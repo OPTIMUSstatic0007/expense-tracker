@@ -29,6 +29,7 @@ import com.aditya.houseledger.android.work.DailyMaintenanceWorker
 import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.android.work.WeeklyExportWorker
 import com.aditya.houseledger.android.work.RecurringWorker
+import com.aditya.houseledger.android.work.UpdateCheckWorker
 import com.aditya.houseledger.session.SessionStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,8 +81,9 @@ class HouseLedgerApp : Application(), Configuration.Provider {
             }
             appScope.launch { get<BalanceWidgetUpdater>().watch() }
             RecurringWorker.schedule(WorkManager.getInstance(this))
+            UpdateCheckWorker.schedule(WorkManager.getInstance(this))
         } catch (e: Throwable) {
-            Log.e(DailyMaintenanceWorker.TAG, "Could not schedule recurring entries", e)
+            Log.e(DailyMaintenanceWorker.TAG, "Could not schedule recurring entries or the update check", e)
         }
     }
 

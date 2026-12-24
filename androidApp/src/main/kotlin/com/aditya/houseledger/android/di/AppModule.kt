@@ -20,6 +20,9 @@ import com.aditya.houseledger.android.work.SyncScheduler
 import com.aditya.houseledger.android.work.SyncWorker
 import com.aditya.houseledger.android.work.WeeklyExportWorker
 import com.aditya.houseledger.android.work.RecurringWorker
+import com.aditya.houseledger.android.work.UpdateCheckWorker
+import com.aditya.houseledger.android.platform.UrlConnectionHttpGetter
+import com.aditya.houseledger.update.UpdateCheck
 import com.aditya.houseledger.android.platform.AndroidNotifier
 import com.aditya.houseledger.platform.Notifier
 import androidx.work.WorkManager
@@ -75,7 +78,16 @@ val appModule = module {
         )
     }
 
-    single<DeviceSettings> { DataStoreDeviceSettings(androidContext()) }
+    single { DataStoreDeviceSettings(androidContext()) }
+    single<DeviceSettings> { get<DataStoreDeviceSettings>() }
+    single {
+        val context = androidContext()
+        val settings = get<DataStoreDeviceSettings>()
+        UpdateCheck(
+            UrlConnectionHttpGetter(), context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
+            get(), settings::putText, settings::getText,
+        )
+    }
     single<PlatformUi> { AndroidPlatformUi(androidContext()) }
     single<Haptics> { AndroidHaptics(androidContext()) }
     single { AndroidFileGateway(androidContext(), get()) }
@@ -94,6 +106,7 @@ val appModule = module {
     workerOf(::SyncWorker)
     workerOf(::WeeklyExportWorker)
     workerOf(::RecurringWorker)
+    workerOf(::UpdateCheckWorker)
 
     single {
         val context = androidContext()

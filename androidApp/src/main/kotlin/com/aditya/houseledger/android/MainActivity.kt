@@ -44,6 +44,8 @@ import com.aditya.houseledger.android.platform.AndroidNotifier
 import com.aditya.houseledger.platform.LocalNotifier
 import com.aditya.houseledger.ui.settings.SettingsHost
 import com.aditya.houseledger.ui.theme.HouseLedgerTheme
+import com.aditya.houseledger.update.LocalUpdateCheck
+import com.aditya.houseledger.update.UpdateCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private val lock: LockState by inject()
     private val gate: AndroidBiometricGate by inject()
     private val external: ExternalActions by inject()
+    private val updates: UpdateCheck by inject()
 
     /** The restore point the user chose to export, waiting for them to pick where to save it. */
     private var pendingExport: File? = null
@@ -101,7 +104,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by deviceSettings.themeMode.collectAsState(ThemeMode.SYSTEM)
             HouseLedgerTheme(mode, platform) {
-                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost, LocalNotifier provides notifier, LocalTextSharer provides sharer) {
+                CompositionLocalProvider(LocalHaptics provides haptics, LocalBackupPlatform provides backupPlatform, LocalSettingsHost provides settingsHost, LocalNotifier provides notifier, LocalTextSharer provides sharer, LocalUpdateCheck provides updates) {
                     RootScreen(inputs, actions)
                 }
             }

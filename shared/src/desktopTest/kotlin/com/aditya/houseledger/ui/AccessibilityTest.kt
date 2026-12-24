@@ -90,6 +90,7 @@ class AccessibilityTest : HealthHarness() {
                 LocalViewModelStoreOwner provides host,
                 LocalBackupPlatform provides fakePlatform(FakeFileGateway(), secrets),
                 LocalSettingsHost provides settings,
+                com.aditya.houseledger.update.LocalUpdateCheck provides com.aditya.houseledger.ui.settings.newerRelease("2.1.0", clock),
             ) {
                 HouseLedgerTheme(ThemeMode.LIGHT, QuietPlatform, systemDark = false) { AppNav(s, stores) }
             }
@@ -125,6 +126,7 @@ class AccessibilityTest : HealthHarness() {
         val found = mutableListOf<String>()
         show(s)
         waitForTag("entry-list")
+        waitForTag("update-banner")
         waitFor("the entries") { has("balance") && onAllNodes(hasClickAction()).fetchSemanticsNodes().size > 10 }
         found += problems("home")
         for (tab in listOf("insights", "budgets", "more")) {
@@ -173,6 +175,7 @@ class AccessibilityTest : HealthHarness() {
         runBlocking { s.db.householdDao().getAll().single().let { s.db.householdDao().upsert(it.copy(ownerUid = "uA")) } }
         push("household", Route.Household, "household-invite")
         push("join a household", Route.JoinHousehold, "join-check")
+        push("about", Route.About, "about-download")
         push("wallets", Route.Wallets, "wallet-row-Cash")
         onNodeWithTag("wallet-order").performClick()
         waitForTag("move-up-Cash")

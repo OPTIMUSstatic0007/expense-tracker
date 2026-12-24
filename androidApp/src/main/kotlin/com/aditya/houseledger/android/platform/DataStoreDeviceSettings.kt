@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aditya.houseledger.platform.DeviceSettings
 import com.aditya.houseledger.platform.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.deviceStore by preferencesDataStore(name = "device_settings")
@@ -35,6 +36,12 @@ class DataStoreDeviceSettings(context: Context) : DeviceSettings {
 
     override suspend fun setLockTimeout(t: LockTimeout) {
         store.edit { it[LOCK_AFTER] = t.name }
+    }
+
+    /** For small values that have no setting of their own, such as the last update check. */
+    suspend fun getText(key: String): String? = store.data.first()[stringPreferencesKey(key)]
+    suspend fun putText(key: String, value: String?) {
+        store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
     }
 
     private companion object {

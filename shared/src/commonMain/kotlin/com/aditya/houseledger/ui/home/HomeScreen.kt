@@ -78,6 +78,7 @@ import com.aditya.houseledger.ui.components.entrySharedBounds
 import com.aditya.houseledger.ui.components.showUndo
 import com.aditya.houseledger.ui.theme.LocalHlColors
 import com.aditya.houseledger.ui.theme.LocalMotion
+import com.aditya.houseledger.update.UpdateInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -101,6 +102,9 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     monthLabel: String? = null,
     onOpenSearch: () -> Unit = {},
+    update: UpdateInfo? = null,
+    onDownloadUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -144,6 +148,7 @@ fun HomeScreen(
             item(key = "balance") { BalanceCard(state) }
             if (state.wallets.isNotEmpty()) item(key = "wallets") { WalletRow(state.wallets) }
             state.topBudget?.let { budget -> item(key = "budget") { BudgetBar(budget, Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("budget-bar")) } }
+            if (update != null) item(key = "update") { UpdateBanner(update.version, onDownloadUpdate, onDismissUpdate) }
             if (state.showBackupReminder) item(key = "reminder") { BackupBanner(state.backupAgeDays, onBackUpNow) }
             state.error?.let { message -> item(key = "error") { InlineError(message) } }
 
@@ -241,6 +246,21 @@ private fun BackupBanner(ageDays: Long?, onBackUpNow: () -> Unit) {
     ) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         TextButton(onClick = onBackUpNow, Modifier.heightIn(min = 48.dp)) { Text("Back up now") }
+    }
+}
+
+@Composable
+private fun UpdateBanner(version: String, onDownload: () -> Unit, onDismiss: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(start = 16.dp, top = 12.dp, bottom = 4.dp, end = 4.dp).testTag("update-banner"),
+    ) {
+        Text("Version $version is available", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.align(Alignment.End)) {
+            TextButton(onClick = onDismiss, Modifier.heightIn(min = 48.dp).testTag("update-dismiss")) { Text("Dismiss") }
+            TextButton(onClick = onDownload, Modifier.heightIn(min = 48.dp).testTag("update-download")) { Text("Download") }
+        }
     }
 }
 

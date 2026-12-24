@@ -56,6 +56,8 @@ import com.aditya.houseledger.ui.detail.RecentlyDeletedRoute
 import com.aditya.houseledger.ui.detail.RecentlyDeletedViewModel
 import com.aditya.houseledger.ui.theme.LocalMotion
 import com.aditya.houseledger.ui.home.HomeTab
+import com.aditya.houseledger.ui.settings.AboutScreen
+import com.aditya.houseledger.update.LocalUpdateCheck
 import com.aditya.houseledger.ui.household.HouseholdRoute
 import com.aditya.houseledger.ui.household.HouseholdViewModel
 import com.aditya.houseledger.ui.household.JoinRoute
@@ -285,6 +287,10 @@ private fun PushedContent(route: Route, session: AccountSession, stores: Session
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "recurring") { RecurringViewModel(session, notifier) }
             RecurringRoute(vm)
         }
+        Route.About -> {
+            val updates = LocalUpdateCheck.current
+            AboutScreen(updates, updates?.currentVersion ?: LocalSettingsHost.current?.version.orEmpty())
+        }
         Route.Household -> {
             val vm = viewModel(viewModelStoreOwner = stores.pushedOwner(), key = "household") { HouseholdViewModel(session) }
             HouseholdRoute(vm, onJoin = { onOpen(Route.JoinHousehold) })
@@ -349,6 +355,7 @@ private fun TabContent(
             onBackUpNow = { onOpen(Route.BackupExport) },
             onAddEntry = onAdd,
             onOpenSearch = { onOpen(Route.Search) },
+            onOpenAbout = { onOpen(Route.About) },
         )
         return
     }
@@ -390,6 +397,7 @@ private fun titleOf(route: Route): String = when (route) {
     Route.Categories -> "Categories"
     Route.Wallets -> "Wallets"
     Route.Household -> "Household"
+    Route.About -> "About"
     Route.JoinHousehold -> "Join a household"
     Route.Tags -> "Tags"
     Route.Recurring -> "Recurring entries"

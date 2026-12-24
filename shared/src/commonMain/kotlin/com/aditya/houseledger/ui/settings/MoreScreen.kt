@@ -32,6 +32,7 @@ fun MoreScreen(onOpen: (Route) -> Unit, modifier: Modifier = Modifier) {
         Item("Backup") { onOpen(Route.BackupExport) }
         Item("Switching from the old app") { onOpen(Route.Switching) }
         Item("Settings") { onOpen(Route.Settings) }
+        Item("About") { onOpen(Route.About) }
     }
 }
 
